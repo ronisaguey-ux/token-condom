@@ -17,7 +17,7 @@
 [ "${TOKEN_CONDOM:-1}" = "0" ] && return 0 2>/dev/null || true
 command -v node >/dev/null 2>&1 || return 0 2>/dev/null || true
 
-export TC_BIN="${TOKEN_CONDOM_BIN:-/home/roni/Roni_workspace/token-condom/bin/token-condom.js}"
+export TC_BIN="${TOKEN_CONDOM_BIN:-${HOME}/Roni_workspace/token-condom/dist/cli.js}"
 [ -f "$TC_BIN" ] || return 0 2>/dev/null || true
 
 # Helper names carry no leading underscore on purpose: Claude Code's shell snapshot drops
@@ -48,7 +48,7 @@ tc_bypass() {
 # tc_run <kind> <tool> <args...>
 tc_run() {
   local kind="$1" tool="$2"; shift 2
-  local bin="${TC_BIN:-${TOKEN_CONDOM_BIN:-/home/roni/Roni_workspace/token-condom/bin/token-condom.js}}"
+  local bin="${TC_BIN:-${TOKEN_CONDOM_BIN:-${HOME}/Roni_workspace/token-condom/dist/cli.js}}"
   if [ "${TOKEN_CONDOM:-1}" = "0" ] || [ ! -f "$bin" ] || ! command -v node >/dev/null 2>&1 || tc_bypass; then
     command "$tool" "$@"
     return $?
