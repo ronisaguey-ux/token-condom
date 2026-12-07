@@ -2,7 +2,7 @@
 # token-condom smoke tests. Fails loudly; one line per check.
 set -u
 cd "$(dirname "$0")/.." || exit 1
-BIN=bin/token-condom.js
+BIN=dist/cli.js
 STATE=$(mktemp -d); export TOKEN_CONDOM_STATE="$STATE"
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -40,7 +40,7 @@ if grep -q "symbols" "$STATE/r.out"; then ok "read returns an outline"; else bad
 
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
               '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-  | node bin/tc-mcp.js 2>/dev/null > "$STATE/mcp.out"
+  | node dist/mcp.js 2>/dev/null > "$STATE/mcp.out"
 n=$(grep -o 'tc_[a-z]*' "$STATE/mcp.out" | sort -u | wc -l)
 if [ "$n" -ge 5 ]; then ok "mcp lists $n tools"; else bad "mcp listed $n tools"; fi
 
