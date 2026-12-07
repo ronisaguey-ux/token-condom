@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * token-condom MCP server (stdio, JSON-RPC 2.0, zero dependencies).
  *

@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * token-condom — compress and dedupe tool output before it enters an agent's context.
  *
