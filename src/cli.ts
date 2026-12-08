@@ -16,6 +16,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as core from "./core";
 import { readFile } from "./read";
+import { wrap, report, logBypass } from "./wrap";
 
 const VERSION = "0.1.0";
 
@@ -134,6 +135,14 @@ function cmdDoctor(): void {
 
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
+  case "wrap": {
+    process.exit(wrap(rest));
+    break;
+  }
+  case "report":
+  case "log":
+    process.stdout.write(report(rest.includes("--json")));
+    break;
   case "compress":
   case "c":
     cmdCompress(rest);
@@ -157,12 +166,13 @@ switch (cmd) {
     break;
   default:
     process.stdout.write(
-      `usage: token-condom <compress|expand|read|stats|doctor>\n` +
+      `usage: token-condom <compress|expand|read|stats|doctor|wrap>\n` +
         `  compress  [--kind auto|log|tests|json|html|diff|source] [--file F] [--tool N] [--summary]\n` +
         `  expand    <ref>\n` +
         `  read      <file> [--start N] [--end M] [--full]\n` +
         `  stats     [--json]\n` +
-        `  doctor\n`
+        `  doctor\n` +
+        `  wrap      -- <cmd...>   run a command and compress its output\n`
     );
     process.exit(cmd ? 2 : 0);
 }
