@@ -37,81 +37,86 @@ sleep() {
   command sleep "$@"
 }
 
-command -v node >/dev/null 2>&1 || return 0 2>/dev/null || true
-
-export TC_BIN="${TOKEN_CONDOM_BIN:-${HOME}/Roni_workspace/token-condom/dist/cli.js}"
-[ -f "$TC_BIN" ] || return 0 2>/dev/null || true
-
-# Helper names carry no leading underscore on purpose: Claude Code's shell snapshot drops
-# underscore-prefixed functions, which left the wrappers below calling a missing tc_run.
-# tc_run also re-checks its own preconditions, because a snapshot restores the functions
-# without re-running the guards above.
-
-# The full command string bash was asked to run (this shell's own argv), so pipe detection
-# sees the real command line rather than the function's own arguments.
-tc_cmdline() { tr '\0' ' ' < "/proc/$$/cmdline" 2>/dev/null; }
-
-tc_bypass() {
+# Resolve the binary once. $HOME differs per agent and the repo does not live under the
+# agent's home (it is /home/roni/Roni_workspace), so try both roots and the PATH entry.
+tc_find_bin() {
   local c
-  c="$(tc_cmdline)"
-  # Only agent tool invocations (`bash -c "<one command>"`). A script run as `bash foo.sh`
-  # is NOT wrapped: those parse their own command output and a reshaped line would break them.
-  case "$c" in
-    *" -c "*) : ;;
-    *) return 0 ;;
-  esac
-  # A pipeline or redirect means the output feeds something else, not the model.
-  case "$c" in
-    *"|"*|*">"*|*"<("*|*'$('*|*'`'*) return 0 ;;
-  esac
+  for c in "${TOKEN_CONDOM_BIN:-}" /home/roni/Roni_workspace/token-condom/dist/cli.js \
+           "${HOME:-/root}/Roni_workspace/token-condom/dist/cli.js" \
+           "${HOME:-/root}/.local/bin/token-condom"; do
+    [ -n "$c" ] && [ -f "$c" ] && { printf '%s' "$c"; return 0; }
+  done
   return 1
 }
 
-# tc_run <kind> <tool> <args...>
-tc_run() {
-  local kind="$1" tool="$2"; shift 2
-  local bin="${TC_BIN:-${TOKEN_CONDOM_BIN:-${HOME}/Roni_workspace/token-condom/dist/cli.js}}"
-  if [ "${TOKEN_CONDOM:-1}" = "0" ] || [ ! -f "$bin" ] || ! command -v node >/dev/null 2>&1 || tc_bypass; then
-    command "$tool" "$@"
-    return $?
+# ─── global interception ────────────────────────────────────────────────────────
+# Per-command wrappers (git/find/ls/pytest/...) fixed the tools someone thought of. This
+# re-exec makes it universal: every non-interactive `bash -c` an agent runs becomes
+# `token-condom wrap -- bash -c <command>`, so whatever prints — including tools nobody
+# wrapped — is compressed by detect() and logged with before/after bytes.
+#
+# Three things are deliberately left alone, because filtering them either breaks them or
+# costs more than it saves:
+#   * interactive shells (stdout is a tty) and anything using a tty
+#   * commands that stream forever or paint a screen (tail -f, watch, top, ssh, tmux, ffmpeg)
+#   * TOKEN_CONDOM=0, and shells already inside the wrapper (TC_WRAPPED).
+# A bypass is logged too, so the list can be tuned from evidence.
+
+# Attribution: the tmux pane name is the agent name, and every pane is launched with it.
+# Fall back to the pane's session so a hand-started shell still logs honestly.
+tc_agent() {
+  if [ -n "${AGENT_NAME:-}" ]; then printf '%s' "$AGENT_NAME"; return 0; fi
+  if [ -n "${TMUX:-}" ]; then
+    local n
+    n=$(tmux display-message -p '#S' 2>/dev/null) && [ -n "$n" ] && { printf '%s' "$n"; return 0; }
   fi
-  command "$tool" "$@" | node "$bin" compress --kind "$kind" --tool "$tool" 2>/dev/null
-  return ${PIPESTATUS[0]}
+  printf 'unknown'
 }
 
-git() {
-  case "$1" in
-    status)  tc_run gitstatus git "$@" ;;
-    diff)    tc_run diff      git "$@" ;;
-    log)     tc_run gitlog    git "$@" ;;
-    show)    tc_run diff      git "$@" ;;
-    *)       command git "$@" ;;
-  esac
+TC_BIN="$(tc_find_bin || true)"
+TC_LOG="${TOKEN_CONDOM_LOG:-/tmp/opencode/token-condom.log}"
+tc_log_bypass() {
+  local reason="$1"
+  if [ -f "$TC_LOG" ] && [ "$(stat -c%s "$TC_LOG" 2>/dev/null || echo 0)" -gt 8388608 ]; then
+    mv -f "$TC_LOG" "$TC_LOG.1" 2>/dev/null
+  fi
+  printf '{"ts":"%s","agent":"%s","cmd":"%s","rc":null,"in_b":0,"out_b":0,"kind":"bypass","ms":0,"bypass":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" "$(tc_agent)" \
+    "$(printf '%s' "$BASH_EXECUTION_STRING" | head -c 200 | tr '\n\r"\\' '    ')" "$reason" \
+    >> "$TC_LOG" 2>/dev/null
 }
 
-ls()   { tc_run text ls "$@"; }
-find() { tc_run text find "$@"; }
-ps()   { tc_run text ps "$@"; }
-df()   { tc_run text df "$@"; }
-du()   { tc_run text du "$@"; }
-journalctl() { tc_run log journalctl "$@"; }
+tc_wrap() {
+  [ "${TOKEN_CONDOM:-1}" = "0" ] && return 0
+  [ "${TC_WRAPPED:-0}" = "1" ] && return 0
+  [ -n "${BASH_EXECUTION_STRING:-}" ] || return 0
+  if [ -t 0 ] || [ -t 1 ]; then return 0; fi
+  command -v node >/dev/null 2>&1 || return 0
+  [ -n "${TC_BIN:-}" ] && [ -f "$TC_BIN" ] || return 0
 
-pytest() { tc_run tests pytest "$@"; }
-npm() {
-  case "$1" in
-    test|run) tc_run tests npm "$@" ;;
-    *) command npm "$@" ;;
+  # A bare substring match is too eager (the word "man" lives in "human", "yes" in "eyes"),
+  # so pagers/remotes are recognised by the command's FIRST word and streamers by a flag
+  # that cannot mean anything else.
+  local first="${BASH_EXECUTION_STRING#"${BASH_EXECUTION_STRING%%[![:space:]]*}"}"
+  first="${first%%[[:space:]]*}"
+  case "$first" in
+    watch|htop|top|less|more|vim|vi|nano|nvim|man|ssh|scp|rsync|tmux|screen|nc|telnet|sudo|su)
+      tc_log_bypass "interactive"; return 0 ;;
+    yes)
+      tc_log_bypass "endless"; return 0 ;;
   esac
-}
-cargo() {
-  case "$1" in
-    test|build|check) tc_run tests cargo "$@" ;;
-    *) command cargo "$@" ;;
+  case "$BASH_EXECUTION_STRING" in
+    *"tail -f "*|*"tail --follow"*|*"journalctl -f"*|*"journalctl --follow"*|*"docker logs"*|*" -it "*|*" -ti "*)
+      tc_log_bypass "stream"; return 0 ;;
+    *"cargo watch"*|*"ffmpeg "*|*" --watch"*|*"npm run dev"*|*"npm start"*|*"pnpm dev"*|*"yarn dev"*|*"bun run dev"*)
+      tc_log_bypass "endless"; return 0 ;;
+    *"uvicorn "*|*"gunicorn "*|*"http.server"*|*"docker compose up"*|*"docker-compose up"*)
+      tc_log_bypass "server"; return 0 ;;
   esac
+
+  export TC_WRAPPED=1
+  export AGENT_NAME="$(tc_agent)"
+  exec node "$TC_BIN" wrap -- bash -c "$BASH_EXECUTION_STRING"
 }
-docker() {
-  case "$1" in
-    ps|logs) tc_run log docker "$@" ;;
-    *) command docker "$@" ;;
-  esac
-}
+
+tc_wrap
