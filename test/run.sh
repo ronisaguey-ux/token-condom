@@ -51,6 +51,18 @@ if [ "$out" = "42" ]; then ok "shim bypasses plain scripts"; else bad "shim alte
 out=$(BASH_ENV="$PWD/shim/token-condom.sh" bash -c 'ls /nonexistent-path 2>/dev/null; echo rc=$?')
 if [ "$out" = "rc=2" ]; then ok "shim preserves exit codes"; else bad "exit code changed: $out"; fi
 
+# Foreground waits are refused so a turn never burns a request doing nothing; short waits
+# and an explicit TOKEN_CONDOM=0 must still work.
+out=$(BASH_ENV="$PWD/shim/token-condom.sh" bash -c 'sleep 5; echo reached' 2>&1)
+case "$out" in
+  *refused*) ok "shim refuses a foreground sleep >3s" ;;
+  *) bad "foreground sleep was not refused: $out" ;;
+esac
+out=$(BASH_ENV="$PWD/shim/token-condom.sh" bash -c 'sleep 1; echo ok-short' 2>&1)
+if [ "$out" = "ok-short" ]; then ok "short sleep still allowed"; else bad "short sleep broke: $out"; fi
+out=$(BASH_ENV="$PWD/shim/token-condom.sh" TOKEN_CONDOM=0 bash -c 'sleep 4; echo ok-override' 2>&1)
+if [ "$out" = "ok-override" ]; then ok "TOKEN_CONDOM=0 overrides the sleep guard"; else bad "override broke: $out"; fi
+
 printf '── %d passed, %d failed\n' "$pass" "$fail"
 rm -rf "$STATE"
 [ "$fail" -eq 0 ]

@@ -15,6 +15,28 @@
 #                HTML and repetitive tabular output.
 
 [ "${TOKEN_CONDOM:-1}" = "0" ] && return 0 2>/dev/null || true
+
+# A foreground `sleep` is a full model request spent doing nothing: the agent asked for a
+# wait, the tool blocked, and the turn resumed only to look again. Research-fixed 2026-12-08
+# with the owner: 2,027 of Felicity's 15,788 requests were `sleep`. Only agent one-liners
+# (`bash -c`) are refused, and short waits pass so a retry loop still works.
+sleep() {
+  local arg="${1:-0}" secs
+  secs="${arg%%.*}"
+  case "$(tr '\0' ' ' < /proc/$$/cmdline 2>/dev/null)" in
+    *" -c "*) : ;;
+    *) command sleep "$@"; return $? ;;
+  esac
+  if [ "${secs:-0}" -gt 3 ] 2>/dev/null; then
+    echo "token-condom: foreground sleep ${arg}s refused — a wait is a whole model request." >&2
+    echo "Do the wait in the background and keep working, e.g." >&2
+    echo "  nohup sh -c 'sleep ${secs}; <the check>' >/tmp/opencode/wait.log 2>&1 &" >&2
+    echo "or check once with a short timeout. Override: TOKEN_CONDOM=0 sleep ${secs}" >&2
+    return 1
+  fi
+  command sleep "$@"
+}
+
 command -v node >/dev/null 2>&1 || return 0 2>/dev/null || true
 
 export TC_BIN="${TOKEN_CONDOM_BIN:-${HOME}/Roni_workspace/token-condom/dist/cli.js}"
