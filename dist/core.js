@@ -301,7 +301,9 @@ const COMPRESSORS = {
  */
 function compress(text, opts = {}) {
     const { hint = "auto", tool = "cli", pathHint = null, agent = null } = opts;
-    if (typeof text !== "string" || text.length === 0) {
+    // Binary payloads (a NUL byte) are never reshaped: they are not text and any rewrite
+    // corrupts them. The wrapper writes those back byte-exact instead.
+    if (typeof text !== "string" || text.length === 0 || text.includes("\u0000")) {
         return { text, kind: "empty", ref: null, saved: 0, beforeTokens: 0, afterTokens: 0 };
     }
     let kind = detect(text, hint);
