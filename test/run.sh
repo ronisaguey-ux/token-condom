@@ -63,6 +63,20 @@ if [ "$out" = "ok-short" ]; then ok "short sleep still allowed"; else bad "short
 out=$(BASH_ENV="$PWD/shim/token-condom.sh" TOKEN_CONDOM=0 bash -c 'sleep 4; echo ok-override' 2>&1)
 if [ "$out" = "ok-override" ]; then ok "TOKEN_CONDOM=0 overrides the sleep guard"; else bad "override broke: $out"; fi
 
+# wrap: the universal interception point. Exit code, stderr, binary bytes and compression.
+CLI="$PWD/dist/cli.js"
+out=$(node "$CLI" wrap -- bash -c 'echo out; echo err >&2; exit 7' 2>/dev/null); rc=$?
+if [ "$out" = "out" ] && [ "$rc" = "7" ]; then ok "wrap preserves stdout and exit code"; else bad "wrap rc/out wrong: $rc $out"; fi
+err=$(node "$CLI" wrap -- bash -c 'echo boom >&2' 2>&1 >/dev/null)
+if [ "$err" = "boom" ]; then ok "wrap preserves stderr"; else bad "wrap stderr wrong: $err"; fi
+big=$(printf '2026-12-08T10:00:00Z INFO worker job %s done\n' $(seq 1 3000))
+before=$(printf '%s' "$big" | wc -c)
+after=$(node "$CLI" wrap -- bash -c 'cat' <<<"$big" | wc -c)
+if [ "$after" -lt $((before / 2)) ]; then ok "wrap compresses a big log ($before -> $after bytes)"; else bad "wrap did not compress: $before -> $after"; fi
+head -c 4096 /dev/urandom > "$STATE/blob.bin"
+same=$(cmp -s "$STATE/blob.bin" <(node "$CLI" wrap -- bash -c "cat '$STATE/blob.bin'") && echo yes || echo no)
+if [ "$same" = "yes" ]; then ok "wrap passes binary through byte-exact"; else bad "wrap mangled binary output"; fi
+
 printf '── %d passed, %d failed\n' "$pass" "$fail"
 rm -rf "$STATE"
 [ "$fail" -eq 0 ]
