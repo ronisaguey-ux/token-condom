@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 "use strict";
 /**
  * token-condom — compress and dedupe tool output before it enters an agent's context.
@@ -49,6 +50,7 @@ const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const core = __importStar(require("./core"));
 const read_1 = require("./read");
+const wrap_1 = require("./wrap");
 const VERSION = "0.1.0";
 function parse(args) {
     const out = { _: [] };
@@ -155,6 +157,14 @@ function cmdDoctor() {
 }
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
+    case "wrap": {
+        process.exit((0, wrap_1.wrap)(rest));
+        break;
+    }
+    case "report":
+    case "log":
+        process.stdout.write((0, wrap_1.report)(rest.includes("--json")));
+        break;
     case "compress":
     case "c":
         cmdCompress(rest);
@@ -177,11 +187,12 @@ switch (cmd) {
         process.stdout.write(VERSION + "\n");
         break;
     default:
-        process.stdout.write(`usage: token-condom <compress|expand|read|stats|doctor>\n` +
+        process.stdout.write(`usage: token-condom <compress|expand|read|stats|doctor|wrap>\n` +
             `  compress  [--kind auto|log|tests|json|html|diff|source] [--file F] [--tool N] [--summary]\n` +
             `  expand    <ref>\n` +
             `  read      <file> [--start N] [--end M] [--full]\n` +
             `  stats     [--json]\n` +
-            `  doctor\n`);
+            `  doctor\n` +
+            `  wrap      -- <cmd...>   run a command and compress its output\n`);
         process.exit(cmd ? 2 : 0);
 }
