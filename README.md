@@ -63,7 +63,25 @@ token-condom report --json   # same, machine-readable
 A row that saves 0% is either a false negative (compressible payload that slipped through)
 or honest source code; a row that broke an agent's parsing is a false positive. The log
 exists so both are visible and fixable, and a daily pass at 09:00 reviews it, acts, then
-archives it with `log-archive`.
+archives it with `log-archive`. That pass is installed as
+`morning-log-wake.timer` (user unit, `-*-* 09:00:00`): it greps the last day of logs for
+actionable lines, writes `~/.local/state/opencode/morning-log-sweep.md`, then wakes Gideon
+with the path and compresses/rotates the logs so the next day starts on an empty file.
+
+## Companion rules (the rest of the burn)
+
+Compression only fixes shell output. The other leaks are fixed by rules every agent config
+loads through `instructions`:
+
+- `~/Roni_workspace/shared/BATCH-RULES.md` — up to 5 independent tool calls per message,
+  combined shell commands, one subagent for a broad sweep, never polling a background job.
+  Every tool call is a full-context request, so N sequential independent calls cost N times
+  a batched message.
+- `~/Roni_workspace/shared/REPLY-FIRST.md` — answer the owner on tele before resuming work,
+  so a silent but working agent never reads as a dead one.
+- 250k autocompaction (`compaction.buffer`) plus `cache-warm` pinging only the 3 main pinned
+  sessions every 90 s inside their 1-hour warm window. Warming a session you will not touch
+  is itself a token spend.
 
 ## Read surgically
 
