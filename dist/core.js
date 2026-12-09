@@ -136,8 +136,13 @@ function detect(text, hint) {
         return "gitstatus";
     const lines = text.split("\n");
     const fail = lines.filter((l) => /\b(FAIL|FAILED|ERROR|Traceback|AssertionError|panic:|✗|✖)\b/.test(l)).length;
-    const pass = lines.filter((l) => /\b(PASS|PASSED|ok |✓|√)\b/.test(l)).length;
-    if (fail + pass >= 3)
+    // `\bok \b` never matched a line ending in "ok" (space then newline is not a word
+    // boundary), so unittest's 30-line "test_x ... ok" output counted zero passes and was
+    // routed to text at 0% saving. Count the token, and require a tests-shaped marker so a
+    // log that merely says "ok" three times is not reclassified.
+    const pass = lines.filter((l) => /\b(PASSED|PASS|ok)\b/.test(l) || /[✓√✔]/.test(l)).length;
+    const testsShape = /\.{3,}\s*ok\b|^ok \d+ -|^not ok \d+|^Ran \d+ tests?\b|^\s*test_\S+\s*\(|\bPASS:\s|^\s*OK\s*:?\s*$/m.test(head);
+    if (fail + pass >= 3 || (testsShape && fail + pass >= 1))
         return "tests";
     if (/^\s*(\d{4}-\d\d-\d\d[ T]\d\d:\d\d|\[\d\d:\d\d:\d\d\]|(INFO|WARN|ERROR|DEBUG|TRACE|FATAL)\b)/m.test(head))
         return "log";
@@ -199,7 +204,15 @@ function compressTests(text) {
     const kept = [];
     let dropped = 0;
     for (const line of lines) {
-        const isPassOnly = /\b(PASS|PASSED|ok |✓|√|\.{3,}\s*ok)\b/.test(line) && !/FAIL|ERROR/i.test(line);
+        // unittest prints a bare "OK" on success, TAP prints "not ok" on FAILURE. The old test
+        // only saw lowercase "ok " and never elided unittest's 683-byte success output, while a
+        // naive case-insensitive "ok" would have dropped TAP failures. Both are handled here.
+        const isFailure = /\bFAIL\w*|\bERROR\b|\bFATAL\b|\bnot ok\b/i.test(line);
+        const isPassOnly = !isFailure && (/^\s*OK\s*:?\s*$/.test(line) ||
+            /\b(PASSED|PASS)\b/.test(line) ||
+            /\.{3,}\s*ok\b/.test(line) ||
+            /\bok\s+\d+\b/.test(line) ||
+            /[✓√]/.test(line));
         if (isPassOnly) {
             dropped++;
             continue;
