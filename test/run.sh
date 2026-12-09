@@ -77,6 +77,31 @@ head -c 4096 /dev/urandom > "$STATE/blob.bin"
 same=$(cmp -s "$STATE/blob.bin" <(node "$CLI" wrap -- bash -c "cat '$STATE/blob.bin'") && echo yes || echo no)
 if [ "$same" = "yes" ]; then ok "wrap passes binary through byte-exact"; else bad "wrap mangled binary output"; fi
 
+# tests kind: unittest's bare "OK" must be elided, TAP "not ok" must survive (2026-12-09).
+python3 - "$STATE/ut.txt" <<'PY'
+import sys
+with open(sys.argv[1], "w") as f:
+    for i in range(30):
+        f.write("test_case_%02d (pkg.mod.T) ... ok\n" % i)
+    f.write("\n----------------------------------------------------------------------\n")
+    f.write("Ran 30 tests in 0.021s\n\nOK\n")
+PY
+node "$BIN" compress --file "$STATE/ut.txt" > "$STATE/ut.out" 2>/dev/null
+ub=$(wc -c < "$STATE/ut.txt"); ua=$(wc -c < "$STATE/ut.out")
+if [ "$ua" -lt $((ub / 2)) ] && grep -q "Ran 30 tests" "$STATE/ut.out"; then
+  ok "unittest OK output collapses ($ub -> $ua bytes)"
+else
+  bad "unittest output not compressed: $ub -> $ua"
+fi
+
+printf 'ok 1 - alpha\nnot ok 2 - beta is broken\nok 3 - gamma\nok 4 - delta\n' > "$STATE/tap.txt"
+node "$BIN" compress --file "$STATE/tap.txt" > "$STATE/tap.out" 2>/dev/null
+if grep -q "not ok 2 - beta is broken" "$STATE/tap.out"; then
+  ok "TAP failure line survives"
+else
+  bad "TAP failure line lost"
+fi
+
 printf '── %d passed, %d failed\n' "$pass" "$fail"
 rm -rf "$STATE"
 [ "$fail" -eq 0 ]
