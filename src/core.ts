@@ -169,14 +169,25 @@ export function detect(text: string, hint?: string | null): Kind {
   if (/^(commit [0-9a-f]{7,}|Author:|Date:)/m.test(head)) return "gitlog";
   if (/^\s*(On branch|Changes not staged|Changes to be committed|Untracked files)/m.test(head)) return "gitstatus";
   const lines = text.split("\n");
-  const fail = lines.filter((l) => /\b(FAIL|FAILED|ERROR|Traceback|AssertionError|panic:|✗|✖)\b/.test(l)).length;
+  const trimmed = lines.filter((l) => l.trim().length > 0);
+  // Only lines short enough to be a result row count: a 200 KB machine dump embeds "PASS"
+  // and "ok" inside identifiers and was being routed to `tests` (2026-12-10: a 375 KB
+  // rust-graph DEEP dump and AGENTS.md itself were both "tests").
+  const resultish = (l: string): boolean => l.length < 300;
+  const fail = lines.filter((l) => resultish(l) && /\b(FAIL|FAILED|ERROR|Traceback|AssertionError|panic:|✗|✖)\b/.test(l)).length;
   // `\bok \b` never matched a line ending in "ok" (space then newline is not a word
   // boundary), so unittest's 30-line "test_x ... ok" output counted zero passes and was
   // routed to text at 0% saving. Count the token, and require a tests-shaped marker so a
   // log that merely says "ok" three times is not reclassified.
-  const pass = lines.filter((l) => /\b(PASSED|PASS|ok)\b/.test(l) || /[✓√✔]/.test(l)).length;
-  const testsShape = /\.{3,}\s*ok\b|^ok \d+ -|^not ok \d+|^Ran \d+ tests?\b|^\s*test_\S+\s*\(|\bPASS:\s|^\s*OK\s*:?\s*$/m.test(head);
-  if (fail + pass >= 3 || (testsShape && fail + pass >= 1)) return "tests";
+  const pass = lines.filter((l) => resultish(l) && (/\b(PASSED|PASS|ok)\b/.test(l) || /[✓√✔]/.test(l))).length;
+  // A tests payload must carry at least one shape only a test runner prints. Plain "ok <name>"
+  // (systemd timer listings), prose, and code comments all lost that bet.
+  const testsShape =
+    /\.{3,}\s*ok\b|^ok \d+ -|^not ok \d+|^Ran \d+ tests?\b|^\s*test_\S+\s*\(|\bPASS:\s|^\s*OK\s*:?\s*$|^\s*\S+::\S+\s+(PASSED|FAILED|SKIPPED|ERROR)\b|\b\d+ (passed|failed|skipped)\b/m.test(head);
+  if (trimmed.length >= 3 && testsShape && fail + pass >= 2) return "tests";
+  // Suites whose output has no canonical marker still read as tests when most rows are
+  // pass/fail rows rather than prose.
+  if (trimmed.length >= 5 && fail + pass >= 5 && fail + pass >= trimmed.length * 0.5) return "tests";
   if (/^\s*(\d{4}-\d\d-\d\d[ T]\d\d:\d\d|\[\d\d:\d\d:\d\d\]|(INFO|WARN|ERROR|DEBUG|TRACE|FATAL)\b)/m.test(head)) return "log";
   if (lines.length > 40 && new Set(lines).size < lines.length * 0.55) return "log";
   return "text";
@@ -313,16 +324,26 @@ function compressDiff(text: string): Shape {
 /**
  * Bounded passthrough for content we must not degrade (source, prose).
  * Only engages above a hard size, and always leaves a retrievable reference.
+ *
+ * The line cap alone was not enough: `grep -rn` over minified JS produced a 62 MB payload in
+ * fewer than 400 lines and passed through byte-identical (17M tokens in one command). A byte
+ * cap cuts any single over-long line, and the marker still points at the byte-exact blob.
  */
-export function bound(text: string, maxLines = 400): Shape {
+export function bound(text: string, maxLines = 400, maxBytes = 65536, maxLineChars = 2000): Shape {
   const lines = text.split("\n");
-  if (lines.length <= maxLines) return { text, collapsed: 0 };
-  const head = lines.slice(0, Math.floor(maxLines * 0.6));
-  const tail = lines.slice(-Math.floor(maxLines * 0.2));
+  if (lines.length <= maxLines && text.length <= maxBytes) return { text, collapsed: 0 };
+  const clip = (line: string): string =>
+    line.length > maxLineChars ? `${line.slice(0, maxLineChars)} … (${line.length} chars, full line in blob) …` : line;
+  const head = lines.slice(0, Math.floor(maxLines * 0.6)).map(clip);
+  const tail = lines.slice(-Math.floor(maxLines * 0.2)).map(clip);
   const elided = lines.length - head.length - tail.length;
+  const cut = lines.length > maxLines;
+  const note = cut
+    ? `… ${elided} lines elided — expand <hash> for the full output …`
+    : `… over-long lines clipped to ${maxLineChars} chars — expand <hash> for the full output …`;
   return {
-    text: [...head, `… ${elided} lines elided — expand <hash> for the full output …`, ...tail].join("\n"),
-    collapsed: elided,
+    text: [...head, note, ...(cut ? tail : [])].join("\n"),
+    collapsed: cut ? elided : lines.length,
   };
 }
 
