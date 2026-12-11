@@ -165,7 +165,16 @@ export function detect(text: string, hint?: string | null): Kind {
     }
   }
   if (/^\s*<\?xml|<!doctype html|<html[\s>]/i.test(head)) return "html";
-  if (/^(diff --git|index [0-9a-f]{7,}|@@ -\d+)/m.test(head)) return "diff";
+  // A bare `index <hex>..<hex>` or `@@` line is not a patch. A `git log --format=...` listing
+  // whose body carried one such line was routed to `diff`, and the diff elider threw away every
+  // non +/- line (2026-12-11: 7773 -> 3951 bytes, 5 of 6 plain rows lost). Require the fences a
+  // real unified diff actually has.
+  if (
+    /^diff --git /m.test(head) ||
+    /^--- \S.*\n\+\+\+ \S/m.test(head) ||
+    /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m.test(head)
+  )
+    return "diff";
   if (/^(commit [0-9a-f]{7,}|Author:|Date:)/m.test(head)) return "gitlog";
   if (/^\s*(On branch|Changes not staged|Changes to be committed|Untracked files)/m.test(head)) return "gitstatus";
   const lines = text.split("\n");
