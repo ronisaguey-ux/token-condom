@@ -73,11 +73,11 @@ with the path and compresses/rotates the logs so the next day starts on an empty
 Compression only fixes shell output. The other leaks are fixed by rules every agent config
 loads through `instructions`:
 
-- `~/Roni_workspace/shared/BATCH-RULES.md` — up to 5 independent tool calls per message,
+- `~/Roni_workspace/infra/stack/shared/BATCH-RULES.md` — up to 5 independent tool calls per message,
   combined shell commands, one subagent for a broad sweep, never polling a background job.
   Every tool call is a full-context request, so N sequential independent calls cost N times
   a batched message.
-- `~/Roni_workspace/shared/REPLY-FIRST.md` — answer the owner on tele before resuming work,
+- `~/Roni_workspace/infra/stack/shared/REPLY-FIRST.md` — answer the owner on tele before resuming work,
   so a silent but working agent never reads as a dead one.
 - 250k autocompaction (`compaction.buffer`) plus `cache-warm` pinging only the 3 main pinned
   sessions every 90 s inside their 1-hour warm window. Warming a session you will not touch
@@ -103,12 +103,12 @@ chmod +x dist/cli.js
 # MCP (tc_* tools): node bin/tc-mcp.js
 
 # shell: one line in ~/.profile covers every agent on this box
-export BASH_ENV=/home/roni/Roni_workspace/token-condom/shim/token-condom.sh
+export BASH_ENV=/home/roni/Roni_workspace/infra/condoms/token-condom/shim/token-condom.sh
 export TOKEN_CONDOM=1
 ```
 
 The shim locates the binary via `TOKEN_CONDOM_BIN`, then the installed path, then
-`$HOME/Roni_workspace/token-condom/dist/cli.js`. Agent attribution comes from `AGENT_NAME`
+`$HOME/Roni_workspace/infra/condoms/token-condom/dist/cli.js`. Agent attribution comes from `AGENT_NAME`
 (set by `agent-tmux`), falling back to the tmux session name.
 
 ## Test
