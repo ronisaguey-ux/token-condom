@@ -4,7 +4,8 @@
   "description": "Compress and dedupe tool output before it enters an agent's context. Lossless outside logs, byte-exact recovery, per-agent ledger.",
   "bin": {
     "token-condom": "dist/cli.js",
-    "token-condom-mcp": "dist/mcp.js"
+    "token-condom-mcp": "dist/mcp.js",
+    "token-condom-proxy": "dist/proxy.js"
   },
   "license": "MIT",
   "private": true,
