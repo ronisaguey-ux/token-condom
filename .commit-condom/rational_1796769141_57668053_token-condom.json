@@ -1,0 +1,10 @@
+{
+  "lang": "js",
+  "sha": "57668053fd1165f23ef990407dcb5accf5da716b",
+  "short": "57668053",
+  "repo": "token-condom",
+  "repo_path": "/home/roni/Roni_workspace/infra/condoms/token-condom",
+  "reason": "tsc build output shipped as dist, generated not hand-written",
+  "words": 9,
+  "at": "2026-12-08T22:32:21.032Z"
+}
