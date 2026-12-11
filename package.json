@@ -9,12 +9,13 @@
   "license": "MIT",
   "private": true,
   "scripts": {
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
+    "build": "tsrs",
+    "typecheck": "tsrs --noEmit",
     "test": "bash test/run.sh"
   },
   "devDependencies": {
-    "typescript": "^5.6.0",
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.0.0",
+    "tsrs": "^7.1.0-rc.3",
+    "typescript": "^5.6.0"
   }
 }
