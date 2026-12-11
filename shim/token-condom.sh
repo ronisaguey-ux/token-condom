@@ -41,8 +41,8 @@ sleep() {
 # agent's home (it is /home/roni/Roni_workspace), so try both roots and the PATH entry.
 tc_find_bin() {
   local c
-  for c in "${TOKEN_CONDOM_BIN:-}" /home/roni/Roni_workspace/token-condom/dist/cli.js \
-           "${HOME:-/root}/Roni_workspace/token-condom/dist/cli.js" \
+  for c in "${TOKEN_CONDOM_BIN:-}" /home/roni/Roni_workspace/infra/condoms/token-condom/dist/cli.js \
+           "${HOME:-/root}/Roni_workspace/infra/condoms/token-condom/dist/cli.js" \
            "${HOME:-/root}/.local/bin/token-condom"; do
     [ -n "$c" ] && [ -f "$c" ] && { printf '%s' "$c"; return 0; }
   done
@@ -112,6 +112,13 @@ tc_wrap() {
       tc_log_bypass "endless"; return 0 ;;
     *"uvicorn "*|*"gunicorn "*|*"http.server"*|*"docker compose up"*|*"docker-compose up"*)
       tc_log_bypass "server"; return 0 ;;
+  esac
+
+  # Owner, 2026-12-10: `token-condom expand` must return the FULL original, never re-filtered.
+  # Agents search it with rg (a pipe bypasses the wrapper anyway) instead of being handed the lot.
+  case "$BASH_EXECUTION_STRING" in
+    *"token-condom"*" expand "*|*"cli.js expand "*|*"token-condom"*" x "*|*"cli.js x "*)
+      tc_log_bypass "expand"; return 0 ;;
   esac
 
   export TC_WRAPPED=1
