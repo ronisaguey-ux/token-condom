@@ -153,6 +153,10 @@ lref=$(grep -o 'token-condom expand [a-f0-9]\{16\}' "$STATE/longline.out" | awk 
 node "$BIN" expand "$lref" --stdout > "$STATE/longline.restored"
 if cmp -s "$STATE/longline.txt" "$STATE/longline.restored"; then ok "clipped line expands byte-exact"; else bad "clipped line expand mismatch"; fi
 
+# The MCP proxy: compression, byte-exact expand, untouched non-text/error payloads,
+# supervision (a dead upstream must answer its in-flight request) and the kill switch.
+if timeout 300 node test/proxy.test.mjs; then ok "MCP proxy suite"; else bad "MCP proxy suite"; fi
+
 printf '── %d passed, %d failed\n' "$pass" "$fail"
 rm -rf "$STATE"
 [ "$fail" -eq 0 ]
