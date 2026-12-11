@@ -67,13 +67,26 @@ function cmdCompress(argv: string[]): void {
   }
 }
 
+// Owner, 2026-12-10: expand writes the full original to a .txt file and prints ONLY that path, so the
+// agent can open it and search it without the whole output landing in its context at once.
+// `--stdout` keeps the old behaviour for a caller that really wants the bytes on stdout.
+const EXPAND_DIR = process.env.TOKEN_CONDOM_EXPAND_DIR ||
+  path.join(process.env.HOME || "/tmp", ".local", "state", "token-condom", "expanded");
+
 function cmdExpand(argv: string[]): void {
   const args = parse(argv);
   const ref = args._[0];
-  if (!ref) die("usage: token-condom expand <ref>");
+  if (!ref) die("usage: token-condom expand <ref> [--stdout]");
   const text = core.getBlob(ref);
   if (text === null) die(`no blob for ref ${ref} (looked in ${core.BLOB_DIR})`);
-  process.stdout.write(text);
+  if (args.stdout) {
+    process.stdout.write(text);
+    return;
+  }
+  fs.mkdirSync(EXPAND_DIR, { recursive: true });
+  const file = path.join(EXPAND_DIR, `${ref}.txt`);
+  fs.writeFileSync(file, text);
+  process.stdout.write(file + "\n");
 }
 
 function cmdRead(argv: string[]): void {
