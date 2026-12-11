@@ -1,0 +1,10 @@
+{
+  "lang": "js",
+  "sha": "STAGED",
+  "short": "STAGED",
+  "repo": "token-condom",
+  "repo_path": "/home/roni/Roni_workspace/infra/condoms/token-condom",
+  "reason": "compiled tsc artifact of src/core.ts; dist is tracked and must match src",
+  "words": 12,
+  "at": "2026-12-09T14:01:39.185Z"
+}
