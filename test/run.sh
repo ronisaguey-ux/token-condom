@@ -24,12 +24,25 @@ if [ "$after" -lt $((before * 6 / 10)) ]; then ok "log compresses >40% ($before 
 if grep -q ECONNREFUSED "$STATE/log.out"; then ok "ERROR line survives"; else bad "ERROR line lost"; fi
 
 REF=$(grep -o 'expand [a-f0-9]*' "$STATE/log.out" | awk '{print $2}' | head -1)
-node "$BIN" expand "$REF" > "$STATE/log.restored"
+node "$BIN" expand "$REF" --stdout > "$STATE/log.restored"
 if cmp -s "$STATE/log.txt" "$STATE/log.restored"; then ok "expand is byte-exact"; else bad "expand mismatch"; fi
 
 printf '{"a":1,"b":[1,2,3]}\n' > "$STATE/x.json"
 node "$BIN" compress --file "$STATE/x.json" > "$STATE/x.out"
 if [ "$(head -1 "$STATE/x.out")" = '{"a":1,"b":[1,2,3]}' ]; then ok "json minified"; else bad "json not minified: $(head -1 "$STATE/x.out")"; fi
+
+# A `git log --format=...` listing can carry an `index <hex>..<hex>` line in a commit body.
+# That alone used to route the whole listing to `diff`, whose elider keeps only +/- lines, so
+# plain rows were destroyed (2026-12-11: 7773 -> 3951 bytes on a real git-log listing).
+printf '   3 Roni Saguey <a@b> | Roni Saguey\nindex 1a2b3c4..d5e6f78\n  12 Roni Saguey <a@b> | Roni Saguey\nplain row\nmore rows here\n' > "$STATE/gl.txt"
+kind=$(node -e 'console.log(require("./dist/core.js").detect(require("fs").readFileSync(process.argv[1],"utf8")))' "$STATE/gl.txt")
+if [ "$kind" != "diff" ]; then ok "git-log text with a stray index line is not a diff ($kind)"; else bad "git-log text misread as diff"; fi
+node "$BIN" compress --file "$STATE/gl.txt" > "$STATE/gl.out"
+if grep -q 'more rows here' "$STATE/gl.out"; then ok "git-log rows survive compression"; else bad "git-log rows were elided"; fi
+
+printf 'diff --git a/x b/x\nindex 1111111..2222222 100644\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n context\n-old\n+new\n context\n' > "$STATE/p.diff"
+kind=$(node -e 'console.log(require("./dist/core.js").detect(require("fs").readFileSync(process.argv[1],"utf8")))' "$STATE/p.diff")
+if [ "$kind" = "diff" ]; then ok "a real patch still reads as diff"; else bad "real patch read as $kind"; fi
 
 printf 'def a():\n    return 1\n' > "$STATE/s.py"
 node "$BIN" compress --file "$STATE/s.py" > "$STATE/s.out"
@@ -124,7 +137,7 @@ node "$BIN" compress --file "$STATE/dump.txt" > "$STATE/dump.out" 2>/dev/null
 db=$(wc -c < "$STATE/dump.txt"); da=$(wc -c < "$STATE/dump.out")
 if [ "$da" -lt $((db / 10)) ]; then ok "2-line machine dump is bounded ($db -> $da bytes)"; else bad "machine dump passed through: $db -> $da"; fi
 dref=$(grep -o 'token-condom expand [a-f0-9]\{16\}' "$STATE/dump.out" | awk '{print $3}' | head -1)
-node "$BIN" expand "$dref" > "$STATE/dump.restored"
+node "$BIN" expand "$dref" --stdout > "$STATE/dump.restored"
 if cmp -s "$STATE/dump.txt" "$STATE/dump.restored"; then ok "bounded dump expands byte-exact"; else bad "bounded dump expand mismatch"; fi
 
 # A single enormous line (grep over minified JS) used to pass through at 0% saving.
@@ -137,7 +150,7 @@ node "$BIN" compress --file "$STATE/longline.txt" > "$STATE/longline.out" 2>/dev
 lb=$(wc -c < "$STATE/longline.txt"); la=$(wc -c < "$STATE/longline.out")
 if [ "$la" -lt $((lb / 10)) ]; then ok "over-long single line is bounded ($lb -> $la bytes)"; else bad "over-long line passed through: $lb -> $la"; fi
 lref=$(grep -o 'token-condom expand [a-f0-9]\{16\}' "$STATE/longline.out" | awk '{print $3}' | head -1)
-node "$BIN" expand "$lref" > "$STATE/longline.restored"
+node "$BIN" expand "$lref" --stdout > "$STATE/longline.restored"
 if cmp -s "$STATE/longline.txt" "$STATE/longline.restored"; then ok "clipped line expands byte-exact"; else bad "clipped line expand mismatch"; fi
 
 printf '── %d passed, %d failed\n' "$pass" "$fail"
