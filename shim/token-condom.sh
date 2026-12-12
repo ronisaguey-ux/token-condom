@@ -100,8 +100,39 @@ tc_wrap() {
   local first="${BASH_EXECUTION_STRING#"${BASH_EXECUTION_STRING%%[![:space:]]*}"}"
   first="${first%%[[:space:]]*}"
   case "$first" in
-    watch|htop|top|less|more|vim|vi|nano|nvim|man|ssh|scp|rsync|tmux|screen|nc|telnet|sudo|su)
+    watch|htop|top|less|more|vim|vi|nano|nvim|man|scp|rsync|tmux|screen|nc|telnet|sudo|su)
       tc_log_bypass "interactive"; return 0 ;;
+    ssh)
+      # ssh is not automatically interactive: `ssh host 'sed -n 1,80p file'` is a one-shot
+      # read whose output is exactly the kind of thing worth compressing (2026-12-12 log
+      # pass: 158 such calls bypassed, mostly source dumps). A bare `ssh host`, a tty
+      # allocation, a port forward or a backgrounded session really is interactive.
+      local s="$BASH_EXECUTION_STRING" toks=() i=1 host_seen=0
+      case "$s" in
+        *" -t "*|*" -tt "*|*" -tt"*|*" -N"*|*" -L "*|*" -D "*|*" -R "*|*" -f "*)
+          tc_log_bypass "interactive"; return 0 ;;
+      esac
+      read -ra toks <<< "$s"
+      while [ "$i" -lt "${#toks[@]}" ]; do
+        case "${toks[$i]}" in
+          --*=*) i=$((i+1)) ;;
+          -o|-p|-i|-l|-F|-J|-b|-c|-e|-m|-O|-Q|-S|-W|-w) i=$((i+2)) ;;
+          -?*) i=$((i+1)) ;;
+          *) host_seen=1; i=$((i+1)); break ;;
+        esac
+      done
+      # no host, or the host is the last token = no remote command = an interactive shell
+      if [ "$host_seen" -eq 0 ] || [ "$i" -ge "${#toks[@]}" ]; then
+        tc_log_bypass "interactive"; return 0
+      fi
+      local rcmd="${toks[$i]}"
+      # the remote command may be quoted ('sed -n ...') or bare
+      rcmd=$(printf '%s' "${rcmd%%[[:space:]]*}" | tr -d "\"'")
+      case "$rcmd" in
+        cat|sed|head|tail|rg|grep|wc|awk|python3|python|ls|find|stat|file|du|df|git|jq) : ;;
+        *) tc_log_bypass "interactive"; return 0 ;;
+      esac
+      ;;
     yes)
       tc_log_bypass "endless"; return 0 ;;
   esac

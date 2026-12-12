@@ -153,6 +153,30 @@ lref=$(grep -o 'token-condom expand [a-f0-9]\{16\}' "$STATE/longline.out" | awk 
 node "$BIN" expand "$lref" --stdout > "$STATE/longline.restored"
 if cmp -s "$STATE/longline.txt" "$STATE/longline.restored"; then ok "clipped line expands byte-exact"; else bad "clipped line expand mismatch"; fi
 
+# ssh is only interactive when it has no remote command or a tty/forward (2026-12-12 log
+# pass: 158 one-shot `ssh host 'sed -n ...'` source reads were bypassed and never compressed).
+SSHDIR="$STATE/sshbin"; mkdir -p "$SSHDIR"
+cat > "$SSHDIR/ssh" <<'EOF'
+#!/usr/bin/env bash
+for i in $(seq 1 120); do echo "2026-12-12 10:00:00 INFO heartbeat $i"; done
+EOF
+chmod +x "$SSHDIR/ssh"
+ssh_kind() {
+  local logf="$STATE/ssh.log"
+  : > "$logf"
+  env -u TC_WRAPPED PATH="$SSHDIR:$PATH" BASH_ENV="$PWD/shim/token-condom.sh" \
+    TOKEN_CONDOM_LOG="$logf" bash -c "$1" >/dev/null 2>&1
+  python3 -c 'import json,sys
+for l in open(sys.argv[1]):
+    l=l.strip()
+    if l: print(json.loads(l)["kind"]); break' "$logf" 2>/dev/null
+}
+k=$(ssh_kind "ssh -o BatchMode=yes host 'sed -n 1,5p x'")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "one-shot ssh is wrapped ($k)"; else bad "one-shot ssh bypassed (kind=$k)"; fi
+k=$(ssh_kind "ssh host")
+if [ "$k" = "bypass" ]; then ok "bare ssh stays interactive"; else bad "bare ssh wrapped, would hang (kind=$k)"; fi
+k=$(ssh_kind "ssh -t host top")
+if [ "$k" = "bypass" ]; then ok "ssh -t stays interactive"; else bad "ssh -t wrapped (kind=$k)"; fi
 # The MCP proxy: compression, byte-exact expand, untouched non-text/error payloads,
 # supervision (a dead upstream must answer its in-flight request) and the kill switch.
 if timeout 300 node test/proxy.test.mjs; then ok "MCP proxy suite"; else bad "MCP proxy suite"; fi
