@@ -225,11 +225,17 @@ function compressTests(text) {
         // only saw lowercase "ok " and never elided unittest's 683-byte success output, while a
         // naive case-insensitive "ok" would have dropped TAP failures. Both are handled here.
         const isFailure = /\bFAIL\w*|\bERROR\b|\bFATAL\b|\bnot ok\b/i.test(line);
-        const isPassOnly = !isFailure && (/^\s*OK\s*:?\s*$/.test(line) ||
-            /\b(PASSED|PASS)\b/.test(line) ||
-            /\.{3,}\s*ok\b/.test(line) ||
-            /\bok\s+\d+\b/.test(line) ||
-            /[✓√]/.test(line));
+        // A result row starts at the line start. Unanchored `\bPASSED\b` also matched verdict
+        // prose such as git's "remote: [✓] Gate PASSED: ...", which was elided out of a push
+        // transcript on 2026-12-13 — the one line that says the gate accepted the push.
+        const bare = line.replace(/\x1b\[[0-9;]*m/g, "").trim();
+        const isPassOnly = !isFailure && !KEEP_PATTERNS.some((re) => re.test(line)) && (/^(PASS|PASSED)\b/.test(bare) ||
+            /^[✓√✔]/.test(bare) ||
+            /\.{3,}\s*ok$/.test(bare) ||
+            /^ok\s+\d+\b/.test(bare) ||
+            /^OK\s*:?$/.test(bare) ||
+            /^test_\S+.*\bok$/.test(bare) ||
+            /^\S+::\S+\s+(PASSED|SKIPPED)\b/.test(bare));
         if (isPassOnly) {
             dropped++;
             continue;
@@ -303,7 +309,13 @@ function compressDiff(text) {
  * fewer than 400 lines and passed through byte-identical (17M tokens in one command). A byte
  * cap cuts any single over-long line, and the marker still points at the byte-exact blob.
  */
-function bound(text, maxLines = 400, maxBytes = 65536, maxLineChars = 2000) {
+function envInt(name, fallback) {
+    const n = Number(process.env[name]);
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+/** Output caps. The defaults are the original limits; each is overridable so a harness
+ *  that needs more lines or fewer bytes does not have to patch the source. */
+function bound(text, maxLines = envInt("TOKEN_CONDOM_MAX_LINES", 400), maxBytes = envInt("TOKEN_CONDOM_MAX_BYTES", 65536), maxLineChars = envInt("TOKEN_CONDOM_MAX_LINE_CHARS", 2000)) {
     const lines = text.split("\n");
     if (lines.length <= maxLines && text.length <= maxBytes)
         return { text, collapsed: 0 };
@@ -364,10 +376,16 @@ function compress(text, opts = {}) {
     if (after >= before && result.text !== text)
         result = { text, collapsed: 0 };
     if (result.text !== text && after < before) {
-        ref = putBlob(text, { tool, kind });
-        const collapsedNote = result.collapsed ? `, ${result.collapsed} lines collapsed` : "";
-        const marker = `\n\n[token-condom: ${kind}, ${before}→${after} tok${collapsedNote} · full output: token-condom expand ${ref}]`;
-        result.text += marker;
+        // The marker is not free: it is ~8 tokens of overhead. When it eats the saving the
+        // payload goes back byte-exact, because a rewrite that is not smaller than its input is
+        // pure overhead and breaks idempotency (2026-12-13: 7 rows, json -1.8% net growth).
+        const markerFor = (r) => `\n\n[token-condom: ${kind}, ${before}→${after} tok${result.collapsed ? `, ${result.collapsed} lines collapsed` : ""} · full output: token-condom expand ${r}]`;
+        if (tokens(result.text + markerFor(sha(text))) >= before)
+            result = { text, collapsed: 0 };
+        else {
+            ref = putBlob(text, { tool, kind });
+            result.text += markerFor(ref);
+        }
     }
     const finalAfter = tokens(result.text);
     if (ref)
