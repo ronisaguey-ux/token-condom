@@ -65,7 +65,7 @@ or honest source code; a row that broke an agent's parsing is a false positive. 
 exists so both are visible and fixable, and a daily pass at 09:00 reviews it, acts, then
 archives it with `log-archive`. That pass is installed as
 `morning-log-wake.timer` (user unit, `-*-* 09:00:00`): it greps the last day of logs for
-actionable lines, writes `~/.local/state/opencode/morning-log-sweep.md`, then wakes Gideon
+actionable lines, writes `~/.local/state/opencode/morning-log-sweep.md`, then wakes the agent
 with the path and compresses/rotates the logs so the next day starts on an empty file.
 
 ## Companion rules (the rest of the burn)
@@ -73,11 +73,11 @@ with the path and compresses/rotates the logs so the next day starts on an empty
 Compression only fixes shell output. The other leaks are fixed by rules every agent config
 loads through `instructions`:
 
-- `~/Roni_workspace/infra/stack/shared/BATCH-RULES.md` — up to 5 independent tool calls per message,
+- `$WORKSPACE/infra/stack/shared/BATCH-RULES.md` — up to 5 independent tool calls per message,
   combined shell commands, one subagent for a broad sweep, never polling a background job.
   Every tool call is a full-context request, so N sequential independent calls cost N times
   a batched message.
-- `~/Roni_workspace/infra/stack/shared/REPLY-FIRST.md` — answer the owner on tele before resuming work,
+- `$WORKSPACE/infra/stack/shared/REPLY-FIRST.md` — answer the owner on tele before resuming work,
   so a silent but working agent never reads as a dead one.
 - 250k autocompaction (`compaction.buffer`) plus `cache-warm` pinging only the 3 main pinned
   sessions every 90 s inside their 1-hour warm window. Warming a session you will not touch
@@ -103,13 +103,30 @@ chmod +x dist/cli.js
 # MCP (tc_* tools): node bin/tc-mcp.js
 
 # shell: one line in ~/.profile covers every agent on this box
-export BASH_ENV=/home/roni/Roni_workspace/infra/condoms/token-condom/shim/token-condom.sh
+export BASH_ENV=/path/to/token-condom/shim/token-condom.sh
 export TOKEN_CONDOM=1
 ```
 
-The shim locates the binary via `TOKEN_CONDOM_BIN`, then the installed path, then
+The shim locates the binary via `TOKEN_CONDOM_BIN`, then `$TOKEN_CONDOM_ROOT`, then
 `$HOME/Roni_workspace/infra/condoms/token-condom/dist/cli.js`. Agent attribution comes from `AGENT_NAME`
 (set by `agent-tmux`), falling back to the tmux session name.
+
+### Configuration
+
+| variable | default | meaning |
+| --- | --- | --- |
+| `TOKEN_CONDOM` | `1` | set to `0` to bypass compression entirely |
+| `TOKEN_CONDOM_BIN` | — | explicit path to `dist/cli.js` |
+| `TOKEN_CONDOM_ROOT` | `/home/roni/Roni_workspace` | workspace root searched for `infra/condoms/token-condom/dist/cli.js` |
+| `TOKEN_CONDOM_LOG` | `/tmp/opencode/token-condom.log` | the byte ledger |
+| `TOKEN_CONDOM_STATE` | `~/.local/state/token-condom` | state directory |
+| `TOKEN_CONDOM_MIN_BYTES` | `512` | output smaller than this is passed through untouched |
+| `TOKEN_CONDOM_LOG_MAX` | `8388608` | rotate the ledger (`.log.1`) once it grows past this many bytes |
+| `TOKEN_CONDOM_MAX_INPUT_BYTES` | `67108864` | capture buffer: a command producing more than this is passed through raw |
+| `TOKEN_CONDOM_MAX_LINES` | `400` | line cap for a compressed result |
+| `TOKEN_CONDOM_MAX_BYTES` | `65536` | byte cap for a compressed result |
+| `TOKEN_CONDOM_MAX_LINE_CHARS` | `2000` | per-line character cap |
+| `TOKEN_CONDOM_SLEEP_MAX` | `3` | longest foreground `sleep` allowed in an agent one-liner |
 
 ## Test
 

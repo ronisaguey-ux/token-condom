@@ -34,7 +34,7 @@ if [ "$(head -1 "$STATE/x.out")" = '{"a":1,"b":[1,2,3]}' ]; then ok "json minifi
 # A `git log --format=...` listing can carry an `index <hex>..<hex>` line in a commit body.
 # That alone used to route the whole listing to `diff`, whose elider keeps only +/- lines, so
 # plain rows were destroyed (2026-12-11: 7773 -> 3951 bytes on a real git-log listing).
-printf '   3 Roni Saguey <a@b> | Roni Saguey\nindex 1a2b3c4..d5e6f78\n  12 Roni Saguey <a@b> | Roni Saguey\nplain row\nmore rows here\n' > "$STATE/gl.txt"
+printf '   3 Test User <a@b> | Test User\nindex 1a2b3c4..d5e6f78\n  12 Test User <a@b> | Test User\nplain row\nmore rows here\n' > "$STATE/gl.txt"
 kind=$(node -e 'console.log(require("./dist/core.js").detect(require("fs").readFileSync(process.argv[1],"utf8")))' "$STATE/gl.txt")
 if [ "$kind" != "diff" ]; then ok "git-log text with a stray index line is not a diff ($kind)"; else bad "git-log text misread as diff"; fi
 node "$BIN" compress --file "$STATE/gl.txt" > "$STATE/gl.out"
