@@ -18,7 +18,7 @@
 
 # A foreground `sleep` is a full model request spent doing nothing: the agent asked for a
 # wait, the tool blocked, and the turn resumed only to look again. Research-fixed 2026-12-08
-# with the owner: 2,027 of Felicity's 15,788 requests were `sleep`. Only agent one-liners
+# with the owner: 2,027 of 15,788 agent requests were `sleep`. Only agent one-liners
 # (`bash -c`) are refused, and short waits pass so a retry loop still works.
 sleep() {
   local arg="${1:-0}" secs
@@ -27,7 +27,7 @@ sleep() {
     *" -c "*) : ;;
     *) command sleep "$@"; return $? ;;
   esac
-  if [ "${secs:-0}" -gt 3 ] 2>/dev/null; then
+  if [ "${secs:-0}" -gt "${TOKEN_CONDOM_SLEEP_MAX:-3}" ] 2>/dev/null; then
     echo "token-condom: foreground sleep ${arg}s refused — a wait is a whole model request." >&2
     echo "Do the wait in the background and keep working, e.g." >&2
     echo "  nohup sh -c 'sleep ${secs}; <the check>' >/tmp/opencode/wait.log 2>&1 &" >&2
@@ -37,11 +37,13 @@ sleep() {
   command sleep "$@"
 }
 
-# Resolve the binary once. $HOME differs per agent and the repo does not live under the
-# agent's home (it is /home/roni/Roni_workspace), so try both roots and the PATH entry.
+# Resolve the binary once. The repo need not live under the agent's $HOME (the original
+# box kept the workspace outside it), so try TOKEN_CONDOM_ROOT, the home-based workspace,
+# and the PATH entry. TOKEN_CONDOM_ROOT defaults to the original absolute path.
 tc_find_bin() {
   local c
-  for c in "${TOKEN_CONDOM_BIN:-}" /home/roni/Roni_workspace/infra/condoms/token-condom/dist/cli.js \
+  local root="${TOKEN_CONDOM_ROOT:-/home/roni/Roni_workspace}"
+  for c in "${TOKEN_CONDOM_BIN:-}" "$root/infra/condoms/token-condom/dist/cli.js" \
            "${HOME:-/root}/Roni_workspace/infra/condoms/token-condom/dist/cli.js" \
            "${HOME:-/root}/.local/bin/token-condom"; do
     [ -n "$c" ] && [ -f "$c" ] && { printf '%s' "$c"; return 0; }
