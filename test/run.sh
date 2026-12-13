@@ -177,6 +177,24 @@ k=$(ssh_kind "ssh host")
 if [ "$k" = "bypass" ]; then ok "bare ssh stays interactive"; else bad "bare ssh wrapped, would hang (kind=$k)"; fi
 k=$(ssh_kind "ssh -t host top")
 if [ "$k" = "bypass" ]; then ok "ssh -t stays interactive"; else bad "ssh -t wrapped (kind=$k)"; fi
+# A push transcript carrying "2 failed" was routed to the tests elider, and unanchored
+# \bPASSED\b ate the one line that says the gate accepted the push (2026-12-13).
+python3 - "$STATE/push.txt" <<'PY'
+import sys
+esc = "\x1b"
+rows = "\n".join("tests/test_x.py::test_%d PASSED [ 10%%]" % i for i in range(12))
+body = ("remote: " + esc + "[92;1m[✓] Gate PASSED: Staged changes comply with policy limits."
+        + esc + "[0m\n" + "remote: filler push output line\n" * 40 + rows + "\n2 failed\n")
+open(sys.argv[1], "w").write(body)
+PY
+node "$BIN" compress --file "$STATE/push.txt" > "$STATE/push.out" 2>/dev/null
+if grep -q "Gate PASSED" "$STATE/push.out"; then ok "gate verdict survives a tests-shaped push log"; else bad "gate verdict elided from push log"; fi
+if grep -q "test_3 PASSED" "$STATE/push.out"; then bad "pass rows not elided"; else ok "pass rows elided in a tests payload"; fi
+# A marker is not free: when it eats the saving the output must stay byte-identical.
+printf '{"a": 1, "b": 2}\n' > "$STATE/tiny.json"
+node "$BIN" compress --file "$STATE/tiny.json" > "$STATE/tiny.out" 2>/dev/null
+if cp "$STATE/tiny.json" "$STATE/tiny.want" && cmp -s "$STATE/tiny.want" "$STATE/tiny.out"; then ok "no marker on a payload that saves nothing"; else bad "marker grew a tiny payload"; fi
+
 # The MCP proxy: compression, byte-exact expand, untouched non-text/error payloads,
 # supervision (a dead upstream must answer its in-flight request) and the kill switch.
 if timeout 300 node test/proxy.test.mjs; then ok "MCP proxy suite"; else bad "MCP proxy suite"; fi
