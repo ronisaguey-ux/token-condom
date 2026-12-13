@@ -143,3 +143,14 @@ token-condom doctor         # state dir, blob count, ledger totals
 
 State lives in `~/.local/state/token-condom/` (`blobs/`, `ledger.jsonl`); the interception
 log lives in `/tmp/opencode/`.
+
+## Our stack
+
+Built inside our own agent stack and recommended alongside it:
+
+- [tool-call-compactor](https://github.com/ronisaguey-ux/tool-call-compactor) — one MCP entry point for the agent: grouped tools, budgeted results, a single config line.
+- [memory-condom](https://github.com/ronisaguey-ux/memory-condom) — append-only agent memory rendered into AGENTS.md, artifacts for the long text.
+- [commit-condom](https://github.com/ronisaguey-ux/commit-condom) — the pre-push gate these commits go through: file and line caps, conventional subjects, secret scan.
+
+This project still runs standalone, but outside that stack you re-wire delivery, model fallback
+and the commit gate yourself.
