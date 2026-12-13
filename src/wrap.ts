@@ -25,10 +25,17 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { compress } from "./core";
 
+function envInt(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
 const LOG = process.env.TOKEN_CONDOM_LOG || path.join(os.tmpdir(), "opencode", "token-condom.log");
-const LOG_MAX = 8 * 1024 * 1024;
-const MIN_BYTES = Number(process.env.TOKEN_CONDOM_MIN_BYTES || 512);
-const MAX_BYTES = 64 * 1024 * 1024;
+// The ledger is rotated once it passes this size; the capture buffer bounds how big a
+// single command's output may be before it is refused and passed through raw.
+const LOG_MAX = envInt("TOKEN_CONDOM_LOG_MAX", 8 * 1024 * 1024);
+const MIN_BYTES = envInt("TOKEN_CONDOM_MIN_BYTES", 512);
+const MAX_BYTES = envInt("TOKEN_CONDOM_MAX_INPUT_BYTES", 64 * 1024 * 1024);
 
 interface Line {
   ts: string;
