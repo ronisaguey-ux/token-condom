@@ -338,7 +338,19 @@ function compressDiff(text: string): Shape {
  * fewer than 400 lines and passed through byte-identical (17M tokens in one command). A byte
  * cap cuts any single over-long line, and the marker still points at the byte-exact blob.
  */
-export function bound(text: string, maxLines = 400, maxBytes = 65536, maxLineChars = 2000): Shape {
+function envInt(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/** Output caps. The defaults are the original limits; each is overridable so a harness
+ *  that needs more lines or fewer bytes does not have to patch the source. */
+export function bound(
+  text: string,
+  maxLines = envInt("TOKEN_CONDOM_MAX_LINES", 400),
+  maxBytes = envInt("TOKEN_CONDOM_MAX_BYTES", 65536),
+  maxLineChars = envInt("TOKEN_CONDOM_MAX_LINE_CHARS", 2000),
+): Shape {
   const lines = text.split("\n");
   if (lines.length <= maxLines && text.length <= maxBytes) return { text, collapsed: 0 };
   const clip = (line: string): string =>
