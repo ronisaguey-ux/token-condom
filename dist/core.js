@@ -309,6 +309,7 @@ function compressDiff(text) {
  * fewer than 400 lines and passed through byte-identical (17M tokens in one command). A byte
  * cap cuts any single over-long line, and the marker still points at the byte-exact blob.
  */
+const TEXT_MAX_BYTES = envInt("TOKEN_CONDOM_TEXT_BYTES", 32768);
 function envInt(name, fallback) {
     const n = Number(process.env[name]);
     return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -320,16 +321,37 @@ function bound(text, maxLines = envInt("TOKEN_CONDOM_MAX_LINES", 400), maxBytes 
     if (lines.length <= maxLines && text.length <= maxBytes)
         return { text, collapsed: 0 };
     const clip = (line) => line.length > maxLineChars ? `${line.slice(0, maxLineChars)} … (${line.length} chars, full line in blob) …` : line;
-    const head = lines.slice(0, Math.floor(maxLines * 0.6)).map(clip);
-    const tail = lines.slice(-Math.floor(maxLines * 0.2)).map(clip);
+    // Keep by count AND by bytes. The line cap alone handed a 48 KB, 150-line command output
+    // back byte-identical because it never crossed the line budget (2026-12-14 log pass: 696
+    // rows, 12.7 MB of text at 15% saving). Both ends now stop at their byte share too, so a
+    // payload is always cut down whichever limit it crosses.
+    const head = [];
+    let headBytes = 0;
+    for (const line of lines) {
+        const clipped = clip(line);
+        if (head.length >= maxLines * 0.6 || (head.length > 0 && headBytes + clipped.length > maxBytes * 0.6))
+            break;
+        head.push(clipped);
+        headBytes += clipped.length + 1;
+    }
+    const tail = [];
+    let tailBytes = 0;
+    for (let i = lines.length - 1; i >= head.length; i--) {
+        const clipped = clip(lines[i]);
+        if (tail.length >= maxLines * 0.2 || (tail.length > 0 && tailBytes + clipped.length > maxBytes * 0.2))
+            break;
+        tail.unshift(clipped);
+        tailBytes += clipped.length + 1;
+    }
     const elided = lines.length - head.length - tail.length;
-    const cut = lines.length > maxLines;
-    const note = cut
+    // A lone over-long line is clipped in place, not elided: claiming "lines elided" there
+    // would point the model at text that is still present.
+    const note = elided > 0
         ? `… ${elided} lines elided — expand <hash> for the full output …`
         : `… over-long lines clipped to ${maxLineChars} chars — expand <hash> for the full output …`;
     return {
-        text: [...head, note, ...(cut ? tail : [])].join("\n"),
-        collapsed: cut ? elided : lines.length,
+        text: [...head, note, ...tail].join("\n"),
+        collapsed: elided,
     };
 }
 const passthrough = (t) => ({ text: t, collapsed: 0 });
@@ -363,9 +385,12 @@ function compress(text, opts = {}) {
     const before = tokens(text);
     let result = COMPRESSORS[kind](text);
     // Source and prose are only bounded, never reshaped (owner rule: lossless outside logs).
-    if (kind === "source" || kind === "prose" || kind === "text") {
+    // Plain text gets a tighter byte budget: it is command output, not a file, and 32 KB is
+    // still ~8k tokens the model never reads whole.
+    if (kind === "source" || kind === "prose")
         result = bound(result.text);
-    }
+    else if (kind === "text")
+        result = bound(result.text, undefined, TEXT_MAX_BYTES);
     if (result.text.length >= text.length) {
         result = kind === "source" || kind === "prose" ? bound(text) : { text, collapsed: 0 };
     }
