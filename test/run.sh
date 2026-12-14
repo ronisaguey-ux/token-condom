@@ -153,6 +153,22 @@ lref=$(grep -o 'token-condom expand [a-f0-9]\{16\}' "$STATE/longline.out" | awk 
 node "$BIN" expand "$lref" --stdout > "$STATE/longline.restored"
 if cmp -s "$STATE/longline.txt" "$STATE/longline.restored"; then ok "clipped line expands byte-exact"; else bad "clipped line expand mismatch"; fi
 
+# 150 distinct 300-char rows is 45 KB of plain text: under the 400-line cap and over the
+# 32 KB text budget, which used to pass through whole (2026-12-14 log pass: 696 rows,
+# 12.7 MB of text at 15% saving).
+python3 - "$STATE/wide.txt" <<'PY'
+import sys
+with open(sys.argv[1], "w") as f:
+    for i in range(150):
+        f.write("row %03d %s\n" % (i, "y" * 290))
+PY
+node "$BIN" compress --file "$STATE/wide.txt" > "$STATE/wide.out" 2>/dev/null
+wb=$(wc -c < "$STATE/wide.txt"); wa=$(wc -c < "$STATE/wide.out")
+if [ "$wa" -lt $((wb * 3 / 5)) ]; then ok "many-line text is bounded by bytes ($wb -> $wa bytes)"; else bad "many-line text passed through: $wb -> $wa"; fi
+wref=$(grep -o 'token-condom expand [a-f0-9]\{16\}' "$STATE/wide.out" | awk '{print $3}' | head -1)
+node "$BIN" expand "$wref" --stdout > "$STATE/wide.restored"
+if cmp -s "$STATE/wide.txt" "$STATE/wide.restored"; then ok "bounded many-line text expands byte-exact"; else bad "many-line text expand mismatch"; fi
+
 # ssh is only interactive when it has no remote command or a tty/forward (2026-12-12 log
 # pass: 158 one-shot `ssh host 'sed -n ...'` source reads were bypassed and never compressed).
 SSHDIR="$STATE/sshbin"; mkdir -p "$SSHDIR"
