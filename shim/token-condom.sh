@@ -102,7 +102,7 @@ tc_wrap() {
   local first="${BASH_EXECUTION_STRING#"${BASH_EXECUTION_STRING%%[![:space:]]*}"}"
   first="${first%%[[:space:]]*}"
   case "$first" in
-    watch|htop|top|less|more|vim|vi|nano|nvim|man|scp|rsync|tmux|screen|nc|telnet|sudo|su)
+    watch|htop|top|less|more|vim|vi|nano|nvim|man|tmux|screen|nc|telnet|sudo|su)
       tc_log_bypass "interactive"; return 0 ;;
     ssh)
       # ssh is not automatically interactive: `ssh host 'sed -n 1,80p file'` is a one-shot

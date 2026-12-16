@@ -193,6 +193,25 @@ k=$(ssh_kind "ssh host")
 if [ "$k" = "bypass" ]; then ok "bare ssh stays interactive"; else bad "bare ssh wrapped, would hang (kind=$k)"; fi
 k=$(ssh_kind "ssh -t host top")
 if [ "$k" = "bypass" ]; then ok "ssh -t stays interactive"; else bad "ssh -t wrapped (kind=$k)"; fi
+# rsync/scp are one-shot, never streamers (2026-12-16 log pass: 303 bypassed calls).
+RSYNCDIR="$STATE/rsyncbin"; mkdir -p "$RSYNCDIR"
+cat > "$RSYNCDIR/rsync" <<'EOF'
+#!/usr/bin/env bash
+for i in $(seq 1 100); do echo "sending incremental file list $i"; done
+EOF
+chmod +x "$RSYNCDIR/rsync"
+rsync_kind() {
+  local logf="$STATE/rsync.log"
+  : > "$logf"
+  env -u TC_WRAPPED PATH="$RSYNCDIR:$PATH" BASH_ENV="$PWD/shim/token-condom.sh" \
+    TOKEN_CONDOM_LOG="$logf" bash -c "$1" >/dev/null 2>&1
+  python3 -c 'import json,sys
+for l in open(sys.argv[1]):
+    l=l.strip()
+    if l: print(json.loads(l)["kind"]); break' "$logf" 2>/dev/null
+}
+k=$(rsync_kind "rsync -az src/ host:/dst/")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "one-shot rsync is wrapped ($k)"; else bad "rsync bypassed (kind=$k)"; fi
 # A push transcript carrying "2 failed" was routed to the tests elider, and unanchored
 # \bPASSED\b ate the one line that says the gate accepted the push (2026-12-13).
 python3 - "$STATE/push.txt" <<'PY'
