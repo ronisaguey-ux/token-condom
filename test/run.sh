@@ -193,6 +193,20 @@ k=$(ssh_kind "ssh host")
 if [ "$k" = "bypass" ]; then ok "bare ssh stays interactive"; else bad "bare ssh wrapped, would hang (kind=$k)"; fi
 k=$(ssh_kind "ssh -t host top")
 if [ "$k" = "bypass" ]; then ok "ssh -t stays interactive"; else bad "ssh -t wrapped (kind=$k)"; fi
+# 2026-12-17 log pass: 182 ssh calls bypassed in one day because only a short
+# allowlist of first words was wrapped. The remote command line is judged whole.
+k=$(ssh_kind "ssh host 'cd /root/rg && cargo build --release'")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh build command is wrapped ($k)"; else bad "ssh build command bypassed (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'pgrep -f cargo || true'")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh pgrep is wrapped ($k)"; else bad "ssh pgrep bypassed (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'tail -f /var/log/syslog'")
+if [ "$k" = "bypass" ]; then ok "ssh tail -f stays interactive"; else bad "ssh tail -f wrapped, would hang (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'tail --pid=123 -f /dev/null'")
+if [ "$k" = "bypass" ]; then ok "ssh tail --pid wait stays interactive"; else bad "ssh tail --pid wrapped, would hang (kind=$k)"; fi
+k=$(ssh_kind "ssh host bash")
+if [ "$k" = "bypass" ]; then ok "remote shell stays interactive"; else bad "remote shell wrapped (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'bash -c \"ls\"'")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "remote bash -c is wrapped ($k)"; else bad "remote bash -c bypassed (kind=$k)"; fi
 # rsync/scp are one-shot, never streamers (2026-12-16 log pass: 303 bypassed calls).
 RSYNCDIR="$STATE/rsyncbin"; mkdir -p "$RSYNCDIR"
 cat > "$RSYNCDIR/rsync" <<'EOF'

@@ -105,19 +105,22 @@ tc_wrap() {
     watch|htop|top|less|more|vim|vi|nano|nvim|man|tmux|screen|nc|telnet|sudo|su)
       tc_log_bypass "interactive"; return 0 ;;
     ssh)
-      # ssh is not automatically interactive: `ssh host 'sed -n 1,80p file'` is a one-shot
-      # read whose output is exactly the kind of thing worth compressing (2026-12-12 log
-      # pass: 158 such calls bypassed, mostly source dumps). A bare `ssh host`, a tty
-      # allocation, a port forward or a backgrounded session really is interactive.
+      # ssh is one-shot unless it really attaches to something. The remote command
+      # is judged as a whole: a tty/forward/background option, no remote command, a
+      # remote shell, or a remote command that streams or waits forever stays
+      # bypassed; everything else is wrapped. The old short allowlist of first
+      # words let 182 calls through in one day (2026-12-17 log pass: mostly
+      # `ssh host 'cd x && cargo build'` and pgrep wait loops).
       local s="$BASH_EXECUTION_STRING" toks=() i=1 host_seen=0
       case "$s" in
-        *" -t "*|*" -tt "*|*" -tt"*|*" -N"*|*" -L "*|*" -D "*|*" -R "*|*" -f "*)
+        *" -t "*|*" -tt "*|*" -tt"*|*" -N"*|*" -L "*|*" -D "*|*" -R "*)
           tc_log_bypass "interactive"; return 0 ;;
       esac
       read -ra toks <<< "$s"
       while [ "$i" -lt "${#toks[@]}" ]; do
         case "${toks[$i]}" in
           --*=*) i=$((i+1)) ;;
+          -f) tc_log_bypass "interactive"; return 0 ;;
           -o|-p|-i|-l|-F|-J|-b|-c|-e|-m|-O|-Q|-S|-W|-w) i=$((i+2)) ;;
           -?*) i=$((i+1)) ;;
           *) host_seen=1; i=$((i+1)); break ;;
@@ -127,12 +130,26 @@ tc_wrap() {
       if [ "$host_seen" -eq 0 ] || [ "$i" -ge "${#toks[@]}" ]; then
         tc_log_bypass "interactive"; return 0
       fi
-      local rcmd="${toks[$i]}"
-      # the remote command may be quoted ('sed -n ...') or bare
-      rcmd=$(printf '%s' "${rcmd%%[[:space:]]*}" | tr -d "\"'")
+      # Everything after the host is the remote command line (quotes included).
+      local rcmd="${toks[*]:$i}"
       case "$rcmd" in
-        cat|sed|head|tail|rg|grep|wc|awk|python3|python|ls|find|stat|file|du|df|git|jq) : ;;
-        *) tc_log_bypass "interactive"; return 0 ;;
+        *"tail -f"*|*"tail --follow"*|*"tail --pid"*|*"tail "*"-f "*|\
+        *"journalctl -f"*|*"journalctl --follow"*|*"docker logs"*|*"kubectl logs"*|\
+        *"watch "*|*"less "*|*"more "*|*"tmux "*|*"screen "*|*"top"*|*"htop"*|\
+        *"ffmpeg "*|*"nohup "*"&"*)
+          tc_log_bypass "interactive"; return 0 ;;
+      esac
+      # A remote interactive shell or REPL: a shell/interpreter as the command
+      # itself (no -c script), wherever it starts the line.
+      local rfirst="${rcmd%%[[:space:]]*}"
+      rfirst="${rfirst#\'}"
+      rfirst="${rfirst#\"}"
+      case "$rfirst" in
+        bash|sh|zsh|fish|dash|ksh|python|python3|node|irb|sqlite3|mysql|psql)
+          case "$rcmd" in
+            *" -c "*|*"-c "*) : ;;
+            *) tc_log_bypass "interactive"; return 0 ;;
+          esac ;;
       esac
       ;;
     yes)
