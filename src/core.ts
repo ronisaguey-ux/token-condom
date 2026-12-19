@@ -164,7 +164,10 @@ export function detect(text: string, hint?: string | null): Kind {
       /* not json */
     }
   }
-  if (/^\s*<\?xml|<!doctype html|<html[\s>]/i.test(head)) return "html";
+  // Anchored: a source file that merely CONTAINS the tag names (a regex literal like
+  // /<html[\s>]/ in detect() itself) is not an HTML document, and the tag stripper used to
+  // delete its code (2026-12-19 log pass: core.ts read back as kind html, mangled).
+  if (/^\s*(?:<\?xml[^>]*>|<!doctype html|<html[\s>])/i.test(head)) return "html";
   // A bare `index <hex>..<hex>` or `@@` line is not a patch. A `git log --format=...` listing
   // whose body carried one such line was routed to `diff`, and the diff elider threw away every
   // non +/- line (2026-12-11: 7773 -> 3951 bytes, 5 of 6 plain rows lost). Require the fences a

@@ -44,6 +44,18 @@ printf 'diff --git a/x b/x\nindex 1111111..2222222 100644\n--- a/x\n+++ b/x\n@@ 
 kind=$(node -e 'console.log(require("./dist/core.js").detect(require("fs").readFileSync(process.argv[1],"utf8")))' "$STATE/p.diff")
 if [ "$kind" = "diff" ]; then ok "a real patch still reads as diff"; else bad "real patch read as $kind"; fi
 
+# A source file that merely mentions HTML tag names (a regex literal like /<html[\s>]/)
+# is not an HTML document: the unanchored match routed it to the tag stripper, which
+# deleted code (2026-12-19 log pass: core.ts itself read back mangled as kind html).
+printf 'const re = /^\\s*<\\?xml|<!doctype html|<html[\\s>]/i;\nexport function detect(t: string): boolean { return re.test(t); }\n' > "$STATE/htmlsrc.ts"
+kind=$(node -e 'console.log(require("./dist/core.js").detect(require("fs").readFileSync(process.argv[1],"utf8")))' "$STATE/htmlsrc.ts")
+if [ "$kind" != "html" ]; then ok "source mentioning html tags is not html ($kind)"; else bad "source misread as html"; fi
+node "$BIN" compress --file "$STATE/htmlsrc.ts" > "$STATE/htmlsrc.out"
+if cmp -s "$STATE/htmlsrc.ts" "$STATE/htmlsrc.out"; then ok "html-mentioning source untouched"; else bad "html-mentioning source was rewritten"; fi
+printf '<!DOCTYPE html>\n<html><body><p>hi</p></body></html>\n' > "$STATE/page.html"
+kind=$(node -e 'console.log(require("./dist/core.js").detect(require("fs").readFileSync(process.argv[1],"utf8")))' "$STATE/page.html")
+if [ "$kind" = "html" ]; then ok "a real html page is still html"; else bad "html page read as $kind"; fi
+
 printf 'def a():\n    return 1\n' > "$STATE/s.py"
 node "$BIN" compress --file "$STATE/s.py" > "$STATE/s.out"
 if cmp -s "$STATE/s.py" "$STATE/s.out"; then ok "source untouched"; else bad "source was modified"; fi
