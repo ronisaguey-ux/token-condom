@@ -406,8 +406,11 @@ const COMPRESSORS: Record<Kind, (text: string) => Shape> = {
   log: compressLog,
   tests: compressTests,
   diff: compressDiff,
-  gitstatus: passthrough,
-  gitlog: passthrough,
+  // A long `git status` is an untracked-file list and a long `git log` is a wall of
+  // commit bodies: both are ordinary command output and compress like a log. Short
+  // ones are untouched (the elision only starts past 400 lines).
+  gitstatus: compressLog,
+  gitlog: compressLog,
   text: passthrough,
   source: passthrough,
   prose: passthrough,

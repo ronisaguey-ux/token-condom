@@ -256,6 +256,28 @@ printf '{"a": 1, "b": 2}\n' > "$STATE/tiny.json"
 node "$BIN" compress --file "$STATE/tiny.json" > "$STATE/tiny.out" 2>/dev/null
 if cp "$STATE/tiny.json" "$STATE/tiny.want" && cmp -s "$STATE/tiny.want" "$STATE/tiny.out"; then ok "no marker on a payload that saves nothing"; else bad "marker grew a tiny payload"; fi
 
+# git log and git status were passthrough compressors: a long log saved nothing (2026-12-22).
+python3 - "$STATE/gitlog.txt" <<'PY2'
+import sys
+lines=[]
+for i in range(120):
+    lines.append("commit %040x" % i)
+    lines.append("Author: A <a@b>")
+    lines.append("Date:   Mon Dec 22 00:00:00 2026 +0000")
+    lines.append("    subject %d" % i)
+    lines.append(" src/file%d.rs | 4 ++--" % i)
+    lines.append("")
+open(sys.argv[1],"w").write("\n".join(lines))
+PY2
+node "$BIN" compress --file "$STATE/gitlog.txt" > "$STATE/gitlog.out" 2>/dev/null
+if [ "$(wc -c < "$STATE/gitlog.out")" -lt "$(wc -c < "$STATE/gitlog.txt")" ]; then ok "a long git log is compressed"; else bad "git log passed through"; fi
+if head -1 "$STATE/gitlog.out" | grep -q "^commit "; then ok "the newest commit header survives a git log"; else bad "git log head lost"; fi
+printf 'On branch main
+nothing to commit
+' > "$STATE/gitstatus.txt"
+node "$BIN" compress --file "$STATE/gitstatus.txt" > "$STATE/gitstatus.out" 2>/dev/null
+if cmp -s "$STATE/gitstatus.txt" "$STATE/gitstatus.out"; then ok "a short git status is untouched"; else bad "short git status rewritten"; fi
+
 # The MCP proxy: compression, byte-exact expand, untouched non-text/error payloads,
 # supervision (a dead upstream must answer its in-flight request) and the kill switch.
 if timeout 300 node test/proxy.test.mjs; then ok "MCP proxy suite"; else bad "MCP proxy suite"; fi
