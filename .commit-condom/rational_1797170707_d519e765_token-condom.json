@@ -1,0 +1,10 @@
+{
+  "lang": "js",
+  "sha": "d519e765ec30bb35fec4f6700baf66660e1b585b",
+  "short": "d519e765",
+  "repo": "token-condom",
+  "repo_path": "/home/roni/Roni_workspace/infra/condoms/token-condom",
+  "reason": "TypeScript source fix because the project builds every module through tsc",
+  "words": 11,
+  "at": "2026-12-13T14:05:07.475Z"
+}
