@@ -102,8 +102,19 @@ tc_wrap() {
   local first="${BASH_EXECUTION_STRING#"${BASH_EXECUTION_STRING%%[![:space:]]*}"}"
   first="${first%%[[:space:]]*}"
   case "$first" in
-    watch|htop|top|less|more|vim|vi|nano|nvim|man|tmux|screen|nc|telnet|sudo|su)
+    watch|htop|top|less|more|vim|vi|nano|nvim|man|screen|nc|telnet|sudo|su)
       tc_log_bypass "interactive"; return 0 ;;
+    tmux)
+      # tmux only paints a screen when it attaches or runs a session command;
+      # its read-only subcommands (capture-pane, ls, list-panes ...) are one-shot
+      # output and were 31 bypasses in two days (2026-12-24 log pass).
+      local tmux_toks=()
+      read -ra tmux_toks <<< "$BASH_EXECUTION_STRING"
+      case "${tmux_toks[1]:-}" in
+        capture-pane|list-sessions|ls|list-panes|list-windows|has-session|display-message|show-options|list-buffers|info)
+          : ;;
+        *) tc_log_bypass "interactive"; return 0 ;;
+      esac ;;
     ssh)
       # ssh is one-shot unless it really attaches to something. The remote command
       # is judged as a whole: a tty/forward/background option, no remote command, a
@@ -148,6 +159,8 @@ tc_wrap() {
         bash|sh|zsh|fish|dash|ksh|python|python3|node|irb|sqlite3|mysql|psql)
           case "$rcmd" in
             *" -c "*|*"-c "*) : ;;
+            # A script fed on stdin (heredoc or redirect) ends at EOF: one-shot, not a REPL.
+            *"<<"*|*" < "*|*" <"\t*) : ;;
             *) tc_log_bypass "interactive"; return 0 ;;
           esac ;;
       esac

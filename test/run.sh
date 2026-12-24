@@ -219,6 +219,41 @@ k=$(ssh_kind "ssh host bash")
 if [ "$k" = "bypass" ]; then ok "remote shell stays interactive"; else bad "remote shell wrapped (kind=$k)"; fi
 k=$(ssh_kind "ssh host 'bash -c \"ls\"'")
 if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "remote bash -c is wrapped ($k)"; else bad "remote bash -c bypassed (kind=$k)"; fi
+# 2026-12-24 log pass: 31 read-only tmux subcommands were bypassed as interactive,
+# and a remote interpreter fed a heredoc/redirect on stdin (bash -s, python3 -) was
+# treated as a REPL even though it ends at EOF.
+k=$(ssh_kind "ssh host 'bash -s' <<'REMOTE'
+echo hi
+REMOTE")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh bash -s heredoc is wrapped ($k)"; else bad "ssh bash -s heredoc bypassed (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'python3 -' <<'PY'
+print(1)
+PY")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh python3 - heredoc is wrapped ($k)"; else bad "ssh python3 - heredoc bypassed (kind=$k)"; fi
+TMUXDIR="$STATE/tmuxbin"; mkdir -p "$TMUXDIR"
+cat > "$TMUXDIR/tmux" <<'EOF'
+#!/usr/bin/env bash
+for i in $(seq 1 120); do echo "pane row $i: 2026-12-24T10:00:00Z agent working $i"; done
+EOF
+chmod +x "$TMUXDIR/tmux"
+tmux_kind() {
+  local logf="$STATE/tmux.log"
+  : > "$logf"
+  env -u TC_WRAPPED PATH="$TMUXDIR:$PATH" BASH_ENV="$PWD/shim/token-condom.sh" \
+    TOKEN_CONDOM_LOG="$logf" bash -c "$1" >/dev/null 2>&1
+  python3 -c 'import json,sys
+for l in open(sys.argv[1]):
+    l=l.strip()
+    if l: print(json.loads(l)["kind"]); break' "$logf" 2>/dev/null
+}
+k=$(tmux_kind "tmux capture-pane -pt opus | tail -20")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "one-shot tmux capture-pane is wrapped ($k)"; else bad "tmux capture-pane bypassed (kind=$k)"; fi
+k=$(tmux_kind "tmux ls")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "tmux ls is wrapped ($k)"; else bad "tmux ls bypassed (kind=$k)"; fi
+k=$(tmux_kind "tmux attach -t opus")
+if [ "$k" = "bypass" ]; then ok "tmux attach stays interactive"; else bad "tmux attach wrapped, would hang (kind=$k)"; fi
+k=$(tmux_kind "tmux new-session -s x")
+if [ "$k" = "bypass" ]; then ok "tmux new-session stays interactive"; else bad "tmux new-session wrapped (kind=$k)"; fi
 # rsync/scp are one-shot, never streamers (2026-12-16 log pass: 303 bypassed calls).
 RSYNCDIR="$STATE/rsyncbin"; mkdir -p "$RSYNCDIR"
 cat > "$RSYNCDIR/rsync" <<'EOF'
