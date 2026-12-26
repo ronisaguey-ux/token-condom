@@ -230,6 +230,18 @@ k=$(ssh_kind "ssh host 'python3 -' <<'PY'
 print(1)
 PY")
 if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh python3 - heredoc is wrapped ($k)"; else bad "ssh python3 - heredoc bypassed (kind=$k)"; fi
+# Remote commands are judged by command position, not substring: "stop" is not "top",
+# and "tmux ls" is a read-only subcommand (2026-12-26 log pass: 12 false bypasses).
+k=$(ssh_kind "ssh host 'systemctl --user stop thing'")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh systemctl stop is not mistaken for top ($k)"; else bad "ssh stop bypassed as interactive (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'tmux ls'")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh tmux ls is read-only and wrapped ($k)"; else bad "ssh tmux ls bypassed (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'tmux send-keys -t x Enter'")
+if [ "$k" = "bypass" ]; then ok "ssh tmux send-keys stays interactive"; else bad "ssh tmux send-keys wrapped (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'grep top file'")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh grep top is not the top pager ($k)"; else bad "ssh grep top bypassed (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'cd /x && timeout 5 tail -f log'")
+if [ "$k" = "bypass" ]; then ok "ssh timeout tail -f stays interactive"; else bad "ssh timeout tail -f wrapped (kind=$k)"; fi
 TMUXDIR="$STATE/tmuxbin"; mkdir -p "$TMUXDIR"
 cat > "$TMUXDIR/tmux" <<'EOF'
 #!/usr/bin/env bash

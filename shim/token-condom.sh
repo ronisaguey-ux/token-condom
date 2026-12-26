@@ -88,6 +88,65 @@ tc_log_bypass() {
     >> "$TC_LOG" 2>/dev/null
 }
 
+
+# Judge an ssh remote command by its COMMAND POSITIONS, not substrings. The old case
+# patterns treated any " top" inside "stop" as the top pager, and any "tmux ls" as an
+# interactive session (2026-12-26 log pass: systemctl --user stop and 11 read-only tmux
+# commands were bypassed and never compressed). Returns 0 (bypass) or 1 (safe to wrap).
+tc_rcmd_bypass() {
+  local rcmd="$1" seg t w sub args j n
+  local -a all=() tok=()
+  case "$rcmd" in *"nohup "*"&"*) return 0 ;; esac
+  local IFS=$';\n|&'
+  read -ra all <<< "$rcmd"
+  IFS=$' \t\n'
+  for seg in "${all[@]}"; do
+    tok=()
+    read -ra tok <<< "$seg"
+    n=${#tok[@]}
+    [ "$n" -gt 0 ] || continue
+    j=0
+    while [ "$j" -lt "$n" ]; do
+      t="${tok[$j]}"
+      t="${t#(}"; t="${t#\{}"; t="${t#\'}"; t="${t#\"}"; t="${t%\'}"; t="${t%\"}"
+      case "$t" in
+        ''|*=*) j=$((j+1)) ;;
+        sudo|env|nice|nohup|setsid|command|time|exec|stdbuf|ionice) j=$((j+1)) ;;
+        timeout)
+          j=$((j+1))
+          [ "$j" -lt "$n" ] && j=$((j+1)) ;;
+        *) break ;;
+      esac
+    done
+    [ "$j" -lt "$n" ] || continue
+    w="${tok[$j]#\'}"; w="${w#\"}"; w="${w%\'}"; w="${w%\"}"
+    sub="${tok[$((j+1))]:-}"
+    sub="${sub#\'}"; sub="${sub#\"}"; sub="${sub%\'}"; sub="${sub%\"}"
+    args=" ${tok[*]:$((j+1))} "
+    case "$w" in
+      tmux)
+        case "$sub" in
+          capture-pane|list-sessions|ls|list-panes|list-windows|has-session|display-message|show-options|list-buffers|info) : ;;
+          *) return 0 ;;
+        esac ;;
+      tail)
+        case "$args" in *" -f "*|*" -f"|*" --follow"*|*" -F "*|*" -F"|*" --pid"*) return 0 ;; esac ;;
+      journalctl)
+        case "$args" in *" -f "*|*" -f"|*" --follow"*) return 0 ;; esac ;;
+      docker|kubectl)
+        case "$sub" in logs) return 0 ;; esac ;;
+      watch|less|more|screen|top|htop|ffmpeg) return 0 ;;
+      bash|sh|zsh|fish|dash|ksh|python|python3|node|irb|sqlite3|mysql|psql)
+        case "$seg" in
+          *" -c "*|*"-c "*) : ;;
+          *"<<"*|*" < "*|*" <"$'\t'*) : ;;
+          *) return 0 ;;
+        esac ;;
+    esac
+  done
+  return 1
+}
+
 tc_wrap() {
   [ "${TOKEN_CONDOM:-1}" = "0" ] && return 0
   [ "${TC_WRAPPED:-0}" = "1" ] && return 0
@@ -143,27 +202,7 @@ tc_wrap() {
       fi
       # Everything after the host is the remote command line (quotes included).
       local rcmd="${toks[*]:$i}"
-      case "$rcmd" in
-        *"tail -f"*|*"tail --follow"*|*"tail --pid"*|*"tail "*"-f "*|\
-        *"journalctl -f"*|*"journalctl --follow"*|*"docker logs"*|*"kubectl logs"*|\
-        *"watch "*|*"less "*|*"more "*|*"tmux "*|*"screen "*|*"top"*|*"htop"*|\
-        *"ffmpeg "*|*"nohup "*"&"*)
-          tc_log_bypass "interactive"; return 0 ;;
-      esac
-      # A remote interactive shell or REPL: a shell/interpreter as the command
-      # itself (no -c script), wherever it starts the line.
-      local rfirst="${rcmd%%[[:space:]]*}"
-      rfirst="${rfirst#\'}"
-      rfirst="${rfirst#\"}"
-      case "$rfirst" in
-        bash|sh|zsh|fish|dash|ksh|python|python3|node|irb|sqlite3|mysql|psql)
-          case "$rcmd" in
-            *" -c "*|*"-c "*) : ;;
-            # A script fed on stdin (heredoc or redirect) ends at EOF: one-shot, not a REPL.
-            *"<<"*|*" < "*|*" <"\t*) : ;;
-            *) tc_log_bypass "interactive"; return 0 ;;
-          esac ;;
-      esac
+      if tc_rcmd_bypass "$rcmd"; then tc_log_bypass "interactive"; return 0; fi
       ;;
     yes)
       tc_log_bypass "endless"; return 0 ;;
