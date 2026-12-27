@@ -194,8 +194,11 @@ export function detect(text: string, hint?: string | null): Kind {
   const pass = lines.filter((l) => resultish(l) && (/\b(PASSED|PASS|ok)\b/.test(l) || /[✓√✔]/.test(l))).length;
   // A tests payload must carry at least one shape only a test runner prints. Plain "ok <name>"
   // (systemd timer listings), prose, and code comments all lost that bet.
+  // The unittest line marker must end a LINE ("test_x (...) ... ok"), not sit inside a
+  // comment or a prose mention of the format: unanchored, `... ok` routed a source read
+  // of core.ts itself to tests at 0% saving (2026-12-27 log pass).
   const testsShape =
-    /\.{3,}\s*ok\b|^ok \d+ -|^not ok \d+|^Ran \d+ tests?\b|^\s*test_\S+\s*\(|\bPASS:\s|^\s*OK\s*:?\s*$|^\s*\S+::\S+\s+(PASSED|FAILED|SKIPPED|ERROR)\b|\b\d+ (passed|failed|skipped)\b/m.test(head);
+    /^[^\n]{0,200}\.{3,}[ \t]+ok[ \t]*$|^ok \d+ -|^not ok \d+|^Ran \d+ tests?\b|^\s*test_\S+\s*\(|\bPASS:\s|^\s*OK\s*:?\s*$|^\s*\S+::\S+\s+(PASSED|FAILED|SKIPPED|ERROR)\b|\b\d+ (passed|failed|skipped)\b/m.test(head);
   if (trimmed.length >= 3 && testsShape && fail + pass >= 2) return "tests";
   // Suites whose output has no canonical marker still read as tests when most rows are
   // pass/fail rows rather than prose.
