@@ -56,6 +56,15 @@ printf '<!DOCTYPE html>\n<html><body><p>hi</p></body></html>\n' > "$STATE/page.h
 kind=$(node -e 'console.log(require("./dist/core.js").detect(require("fs").readFileSync(process.argv[1],"utf8")))' "$STATE/page.html")
 if [ "$kind" = "html" ]; then ok "a real html page is still html"; else bad "html page read as $kind"; fi
 
+# 2026-12-27 log pass: a source read whose comment mentions unittest's "... ok" shape
+# was routed to tests (the marker matched inside prose instead of at a line end).
+printf '// unittest prints "test_x ... ok" on one line\nconst ok1 = "PASS";\nconst ok2 = "ok";\nreturn ok1 + ok2;\n' > "$STATE/okcomment.ts"
+kind=$(node -e 'console.log(require("./dist/core.js").detect(require("fs").readFileSync(process.argv[1],"utf8")))' "$STATE/okcomment.ts")
+if [ "$kind" != "tests" ]; then ok "source comment mentioning ... ok is not tests ($kind)"; else bad "source comment routed to tests"; fi
+printf 'test_a (x.T) ... ok\ntest_b (x.T) ... ok\ntest_c (x.T) ... FAIL\nRan 3 tests in 0.01s\nFAILED (failures=1)\n' > "$STATE/unittest.txt"
+kind=$(node -e 'console.log(require("./dist/core.js").detect(require("fs").readFileSync(process.argv[1],"utf8")))' "$STATE/unittest.txt")
+if [ "$kind" = "tests" ]; then ok "real unittest ... ok lines are still tests"; else bad "unittest output read as $kind"; fi
+
 printf 'def a():\n    return 1\n' > "$STATE/s.py"
 node "$BIN" compress --file "$STATE/s.py" > "$STATE/s.out"
 if cmp -s "$STATE/s.py" "$STATE/s.out"; then ok "source untouched"; else bad "source was modified"; fi
@@ -285,6 +294,40 @@ for l in open(sys.argv[1]):
 }
 k=$(rsync_kind "rsync -az src/ host:/dst/")
 if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "one-shot rsync is wrapped ($k)"; else bad "rsync bypassed (kind=$k)"; fi
+# 2026-12-27 log pass: a one-shot remote interpreter command was mistaken for a REPL.
+k=$(ssh_kind "ssh host 'python3 --version'")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh python3 --version is wrapped ($k)"; else bad "ssh python3 --version bypassed (kind=$k)"; fi
+k=$(ssh_kind "ssh host python3")
+if [ "$k" = "bypass" ]; then ok "ssh bare python3 stays interactive"; else bad "ssh bare python3 wrapped (kind=$k)"; fi
+k=$(ssh_kind "ssh host 'uname -a; python3 --version; ls'")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "ssh mixed probe is wrapped ($k)"; else bad "ssh mixed probe bypassed (kind=$k)"; fi
+# 2026-12-27 log pass: stream words inside heredocs and a one-shot ffmpeg command
+# were bypassed as streams/endless (fake "tail -f" text, for-loop ffmpeg listing).
+sh_kind() {
+  local logf="$STATE/sh.log"
+  : > "$logf"
+  env -u TC_WRAPPED PATH="${SH_PATH:-$PATH}" BASH_ENV="$PWD/shim/token-condom.sh" \
+    TOKEN_CONDOM_LOG="$logf" bash -c "$1" >/dev/null 2>&1
+  python3 -c 'import json,sys
+for l in open(sys.argv[1]):
+    l=l.strip()
+    if l: print(json.loads(l)["kind"]); break' "$logf" 2>/dev/null
+}
+k=$(sh_kind "python3 - <<'PY'
+print('x' * 600)
+print('tail -f is only text in a heredoc')
+PY")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "heredoc mentioning tail -f is wrapped ($k)"; else bad "heredoc bypassed as stream (kind=$k)"; fi
+FFDIR="$STATE/ffbin"; mkdir -p "$FFDIR"
+cat > "$FFDIR/ffmpeg" <<'EOF'
+#!/usr/bin/env bash
+for i in $(seq 1 80); do echo "2026-12-27T10:00:00 INFO frame $i encoded"; done
+EOF
+chmod +x "$FFDIR/ffmpeg"
+k=$(SH_PATH="$FFDIR:$PATH" sh_kind "ffmpeg -v error -i x.xwd out.png")
+if [ -n "$k" ] && [ "$k" != "bypass" ]; then ok "one-shot ffmpeg is wrapped ($k)"; else bad "one-shot ffmpeg bypassed (kind=$k)"; fi
+k=$(sh_kind "timeout 3 tail -f /dev/null")
+if [ "$k" = "bypass" ]; then ok "real tail -f stays bypassed"; else bad "tail -f wrapped (kind=$k)"; fi
 # A push transcript carrying "2 failed" was routed to the tests elider, and unanchored
 # \bPASSED\b ate the one line that says the gate accepted the push (2026-12-13).
 python3 - "$STATE/push.txt" <<'PY'

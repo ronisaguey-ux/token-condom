@@ -137,10 +137,20 @@ tc_rcmd_bypass() {
         case "$sub" in logs) return 0 ;; esac ;;
       watch|less|more|screen|top|htop|ffmpeg) return 0 ;;
       bash|sh|zsh|fish|dash|ksh|python|python3|node|irb|sqlite3|mysql|psql)
+        # Only a bare interpreter (or an explicit interactive/-s/- stdin read) is a REPL.
+        # `python3 --version`, `node script.js`, `python3 -m mod` are one-shot output and
+        # must be wrapped: treating every interpreter word as interactive bypassed an
+        # `ssh ... uname; python3 --version; ls` probe (2026-12-27 log pass).
         case "$seg" in
           *" -c "*|*"-c "*) : ;;
+          *" -e "*|*"-e "*) : ;;
           *"<<"*|*" < "*|*" <"$'\t'*) : ;;
-          *) return 0 ;;
+          *)
+            local _a="${args#"${args%%[![:space:]]*}"}"
+            _a="${_a%"${_a##*[![:space:]]}"}"
+            [ -n "$_a" ] || return 0
+            case "$args" in *" -i "*|*" -i"|*" --interactive"*) return 0 ;; esac
+            case "$sub" in -| -s) return 0 ;; esac ;;
         esac ;;
     esac
   done
@@ -207,10 +217,17 @@ tc_wrap() {
     yes)
       tc_log_bypass "endless"; return 0 ;;
   esac
-  case "$BASH_EXECUTION_STRING" in
+  # Scan only shell text before the first heredoc: a python/bash heredoc whose CODE
+  # mentions "tail -f" is one-shot, not a streamer (2026-12-27 log pass: four test
+  # scripts were bypassed because the literal sat inside a heredoc).
+  local tcscan="$BASH_EXECUTION_STRING"
+  case "$tcscan" in *"<<"*) tcscan="${tcscan%%<<*}" ;; esac
+  case "$tcscan" in
     *"tail -f "*|*"tail --follow"*|*"journalctl -f"*|*"journalctl --follow"*|*"docker logs"*|*" -it "*|*" -ti "*)
       tc_log_bypass "stream"; return 0 ;;
-    *"cargo watch"*|*"ffmpeg "*|*" --watch"*|*"npm run dev"*|*"npm start"*|*"pnpm dev"*|*"yarn dev"*|*"bun run dev"*)
+    # ffmpeg is a one-shot encoder: a `for t in ... ffmpeg ...` listing and a `timeout 15
+    # ffmpeg -i x.xwd out.png` conversion were both bypassed as endless (2026-12-27).
+    *"cargo watch"*|*" --watch"*|*"npm run dev"*|*"npm start"*|*"pnpm dev"*|*"yarn dev"*|*"bun run dev"*)
       tc_log_bypass "endless"; return 0 ;;
     *"uvicorn "*|*"gunicorn "*|*"http.server"*|*"docker compose up"*|*"docker-compose up"*)
       tc_log_bypass "server"; return 0 ;;
