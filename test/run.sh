@@ -346,6 +346,26 @@ printf '{"a": 1, "b": 2}\n' > "$STATE/tiny.json"
 node "$BIN" compress --file "$STATE/tiny.json" > "$STATE/tiny.out" 2>/dev/null
 if cp "$STATE/tiny.json" "$STATE/tiny.want" && cmp -s "$STATE/tiny.want" "$STATE/tiny.out"; then ok "no marker on a payload that saves nothing"; else bad "marker grew a tiny payload"; fi
 
+# A tmux capture of a coding-agent screen embeds test result lines; a right-aligned checkmark
+# status row was trimmed to "✔ ..." and dropped as a passing test line (2026-12-28 log pass).
+python3 - "$STATE/pane.txt" <<'PY3'
+import sys
+rows = "\n".join("test result: ok. %d passed; 0 failed" % i for i in range(3))
+passes = "\n".join("test suite::case_%d ... ok" % i for i in range(8))
+ui = " " * 110 + "✔ Update i"
+open(sys.argv[1], "w").write("\n".join([
+    "Fri Dec 25 08:29:14 AM UTC 2026",
+    ui,
+    "  ● Bash(cargo test)",
+    rows,
+    passes,
+    "  ✻ Worked for 5s",
+]) + "\n")
+PY3
+node "$BIN" compress --file "$STATE/pane.txt" > "$STATE/pane.out" 2>/dev/null
+if grep -q "✔ Update i" "$STATE/pane.out"; then ok "right-aligned checkmark status line survives"; else bad "checkmark status line elided"; fi
+if grep -q "case_7" "$STATE/pane.out"; then bad "test pass rows not elided"; else ok "left-anchored pass rows still elided"; fi
+
 # git log and git status were passthrough compressors: a long log saved nothing (2026-12-22).
 python3 - "$STATE/gitlog.txt" <<'PY2'
 import sys
