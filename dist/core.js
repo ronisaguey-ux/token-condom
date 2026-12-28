@@ -234,9 +234,13 @@ function compressTests(text) {
         // A result row starts at the line start. Unanchored `\bPASSED\b` also matched verdict
         // prose such as git's "remote: [✓] Gate PASSED: ...", which was elided out of a push
         // transcript on 2026-12-13 — the one line that says the gate accepted the push.
-        const bare = line.replace(/\x1b\[[0-9;]*m/g, "").trim();
+        const noAnsi = line.replace(/\x1b\[[0-9;]*m/g, "");
+        const bare = noAnsi.trim();
         const isPassOnly = !isFailure && !KEEP_PATTERNS.some((re) => re.test(line)) && (/^(PASS|PASSED)\b/.test(bare) ||
-            /^[✓√✔]/.test(bare) ||
+            // A checkmark anchored at the left margin is a test-runner row. A right-aligned one is
+            // UI chrome: a tmux pane capture's "✔ Update i" status line was trimmed to "✔ Update i"
+            // and elided as a passing test (2026-12-28 log pass).
+            /^ {0,4}[✓√✔]/.test(noAnsi) ||
             /\.{3,}\s*ok$/.test(bare) ||
             /^ok\s+\d+\b/.test(bare) ||
             /^OK\s*:?$/.test(bare) ||
